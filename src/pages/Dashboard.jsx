@@ -3,12 +3,14 @@ import { Link } from "react-router-dom";
 import PersonaCard from "../components/PersonaCard";
 import { useRoom, roomStats } from "@/lib/room";
 import { IconPlus, IconDebate } from "@/components/icons";
+import SpectrumScale from "@/components/SpectrumScale";
+import { bySpectrum } from "@/lib/spectrum";
 
 export default function Dashboard() {
   const room = useRoom();
   const stats = roomStats(room);
   const total = Math.max(1, [...stats.byPersona.values()].reduce((a, b) => a + b, 0));
-  const { personas } = room;
+  const personas = bySpectrum(room.personas);
 
   return (
     <div>
@@ -32,6 +34,8 @@ export default function Dashboard() {
           <Link to="/persona/new" className="press press-main btn"><IconPlus style={{ width: 18 }} />מומחה חדש</Link>
         </div>
       </div>
+
+      {personas.length > 1 && <div style={{ marginBottom: 16 }}><SpectrumScale personas={personas} /></div>}
 
       {room.error && <p style={{ color: "#A32D2D" }}>הטעינה מהענן נכשלה: {room.error.message}</p>}
 

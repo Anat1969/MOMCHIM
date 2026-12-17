@@ -27,7 +27,7 @@ export default function Cover() {
       open: { label: "פתיחה", href: "#/open" },
       video: null,
       share: { title: "חדר המומחים", text: "שאלה אחת, כמה מוחות: חדר של מומחים שחולקים זה על זה." },
-      credit: "כל עיגול הוא מומחה. עיגול גדול יותר: יותר שיחה. הקו האדום: השאלה שבמרכז.",
+      credit: "כל עיגול הוא מומחה. עיגול גדול יותר: יותר שיחה. הצבע: מקום המקצוע בין הפיזי לרוחני.",
       palette: { ink: "#1A1A18", paper: "#FFFFFF", accent: "#7a1f2b", marker: "#FFE45C" },
     };
   }, [goal]);

@@ -2,6 +2,7 @@
 // amount of conversation, and a line crosses the table for every pair that can be confronted.
 // Built from the data, so the cover of the app changes as the room does.
 import { useMemo } from "react";
+import { bySpectrum, personaColor } from "@/lib/spectrum";
 
 const W = 860;
 const H = 600;
@@ -18,7 +19,7 @@ function twoLines(name) {
 
 export default function RoundTable({ personas = [], weights = new Map(), labels = true }) {
   const seats = useMemo(() => {
-    const list = personas.slice(0, 12);
+    const list = bySpectrum(personas).slice(0, 12); // the table reads as a wheel, from the physical to the spiritual
     const n = Math.max(list.length, 3);
     const max = Math.max(1, ...list.map((p) => weights.get(p.id) || 0));
     return Array.from({ length: n }, (_, i) => {
@@ -28,6 +29,7 @@ export default function RoundTable({ personas = [], weights = new Map(), labels 
       return {
         key: p?.id || `empty-${i}`,
         name: p?.name || "",
+        color: p ? personaColor(p) : "#fff",
         empty: !p,
         x: W / 2 + Math.cos(a) * 250,
         y: H / 2 + Math.sin(a) * 190,
@@ -63,13 +65,13 @@ export default function RoundTable({ personas = [], weights = new Map(), labels 
       ))}
       {seats.filter((s) => !s.empty).map((s, i) => (
         <line key={s.key} className="rt-chord" x1={s.x} y1={s.y} x2={W / 2} y2={H / 2}
-          style={{ stroke: "#7a1f2b", opacity: 0.35, animationDelay: `${0.2 + i * 0.1}s` }} />
+          style={{ stroke: s.color, opacity: 0.6, animationDelay: `${0.2 + i * 0.1}s` }} />
       ))}
-      <circle className="rt-q" cx={W / 2} cy={H / 2} r="9" fill="#7a1f2b" />
+      <circle className="rt-q" cx={W / 2} cy={H / 2} r="9" fill="#1A1A18" />
       {seats.map((s, i) => (
         <g key={s.key}>
           <circle className="rt-seat" cx={s.x} cy={s.y} r={s.r} style={{ animationDelay: `${i * 0.08}s` }}
-            fill={s.empty ? "#fff" : s.lead ? "#7a1f2b" : "#1A1A18"} stroke={s.empty ? "#b9b8b2" : "none"} strokeDasharray={s.empty ? "3 3" : undefined} />
+            fill={s.color} stroke={s.empty ? "#b9b8b2" : s.lead ? "#1A1A18" : "none"} strokeWidth={s.lead ? 2.5 : 1} strokeDasharray={s.empty ? "3 3" : undefined} />
           {labels && s.name && (
             <text x={s.lx} y={s.ly} textAnchor="middle" fontSize="16"
               fontFamily="'IBM Plex Sans Hebrew', sans-serif" fontWeight="400" fill="#1A1A18" direction="rtl">
