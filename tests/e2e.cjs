@@ -99,6 +99,7 @@ const aoa = process.env.AOA_DIR;
       const got = await c.page.evaluate(() => ({ n: window.__sheets, on: window.__sheetsOn }));
       ok(got.on && got.n === total, `הורדת כל התוצרים: ${total} דפי A4 בלחיצה אחת`);
       ok(await c.page.locator('.print-all [data-illus-copy]').count() === total, 'לכל תוצר בהורדה יש פרומפט המחשה');
+      ok(await c.page.locator('.print-all [data-image-frame]').count() === total, 'לכל תוצר בהורדה יש מסגרת לתמונה, והיא מודפסת');
       await c.page.emulateMedia({ media: 'print' });
       const visible = await c.page.evaluate(() => [...document.querySelectorAll('.print-all .a4')].every((e) => getComputedStyle(e).opacity === '1' && e.innerText.trim().length > 50));
       ok(visible, 'כל תוצר מוצג בהדפסה מיד, עם תוכן (בלי אנימציית כניסה)');
