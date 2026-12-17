@@ -168,9 +168,24 @@
   .a4 h3 { font-size: 11pt !important; }
   .a4 > div { gap: 7px !important; }
   .a4 .blk { padding: 3px 10px; break-inside: avoid; }
+  /* the single sheet of the screen prints without the prompt; the download of all outputs carries it */
+  .golden-rev .a4 [data-illustration] { display: none !important; }
   .a4 mark, .a4 .lvl, .a4 .blk-ruling { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body { font-size: 10pt; }
+
+  /* הורדת כל התוצרים: כל תוצר על דף A4 משלו, והאפליקציה עצמה מוסתרת */
+  body.printing-all #root { display: none !important; }
+  body.printing-all .print-all { display: block !important; }
+  .print-all .a4 { height: 271mm; overflow: hidden; font-size: 9pt; line-height: 1.35; break-after: page; page-break-after: always; }
+  .print-all .a4:last-child { break-after: auto; page-break-after: auto; }
+  .print-all .a4 h1 { font-size: 20pt !important; }
+  .print-all .a4 h3 { font-size: 10pt !important; }
+  .print-all .a4 > div { gap: 5px !important; }
+  .print-all .a4 .blk { padding: 2px 8px; }
+  .print-all .a4 [data-illus-copy] { font-size: 8pt !important; line-height: 1.3 !important; padding: 6px 8px !important; }
+  .print-all .a4 [data-illustration] { margin-top: 6px !important; padding-top: 6px !important; }
 }
+.print-all { display: none; }
 
 @layer components {
   /* טור הפעולות מימין, והגיליון הגדול משמאל */
