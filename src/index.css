@@ -176,7 +176,8 @@
   /* הורדת כל התוצרים: כל תוצר על דף A4 משלו, והאפליקציה עצמה מוסתרת */
   body.printing-all #root { display: none !important; }
   body.printing-all .print-all { display: block !important; }
-  .print-all .a4 { height: 271mm; overflow: hidden; font-size: 9pt; line-height: 1.35; break-after: page; page-break-after: always; }
+  /* the sheets are printed at once: the entrance animation (.rise starts at opacity 0) must not run during print */
+  .print-all .a4 { animation: none !important; opacity: 1 !important; height: 271mm; overflow: hidden; font-size: 9pt; line-height: 1.35; break-after: page; page-break-after: always; }
   .print-all .a4:last-child { break-after: auto; page-break-after: auto; }
   .print-all .a4 h1 { font-size: 20pt !important; }
   .print-all .a4 h3 { font-size: 10pt !important; }

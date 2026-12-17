@@ -100,6 +100,8 @@ const aoa = process.env.AOA_DIR;
       ok(got.on && got.n === total, `הורדת כל התוצרים: ${total} דפי A4 בלחיצה אחת`);
       ok(await c.page.locator('.print-all [data-illus-copy]').count() === total, 'לכל תוצר בהורדה יש פרומפט המחשה');
       await c.page.emulateMedia({ media: 'print' });
+      const visible = await c.page.evaluate(() => [...document.querySelectorAll('.print-all .a4')].every((e) => getComputedStyle(e).opacity === '1' && e.innerText.trim().length > 50));
+      ok(visible, 'כל תוצר מוצג בהדפסה מיד, עם תוכן (בלי אנימציית כניסה)');
       const fit = await c.page.evaluate(() => [...document.querySelectorAll('.print-all .a4')].every((e) => e.scrollHeight <= e.clientHeight + 2));
       await c.page.emulateMedia({ media: 'screen' });
       ok(fit, 'כל תוצר נכנס בגובה דף A4 אחד בלי לחתוך תוכן');
