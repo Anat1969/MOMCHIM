@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { base44 } from "@/api/base44Client";
+import { api } from "@/api/client";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
@@ -47,7 +47,7 @@ export default function PersonaEditor() {
 
   const { data: persona, isLoading } = useQuery({
     queryKey: ["persona", id],
-    queryFn: () => base44.entities.Persona.filter({ id }),
+    queryFn: () => api.entities.Persona.filter({ id }),
     enabled: isEdit,
   });
 
@@ -58,7 +58,7 @@ export default function PersonaEditor() {
   }, [persona]);
 
   const createMutation = useMutation({
-    mutationFn: (data) => base44.entities.Persona.create(data),
+    mutationFn: (data) => api.entities.Persona.create(data),
     onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ["personas"] });
       navigate(`/persona/${created.id}`);
@@ -66,7 +66,7 @@ export default function PersonaEditor() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: (data) => base44.entities.Persona.update(form.id, data),
+    mutationFn: (data) => api.entities.Persona.update(form.id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["personas"] });
       queryClient.invalidateQueries({ queryKey: ["persona", id] });
@@ -117,7 +117,7 @@ export default function PersonaEditor() {
     <div>
       <Breadcrumbs
         items={[
-          { label: "דשבורד", href: "/" },
+          { label: "מומחים", href: "/experts" },
           { label: isEdit ? (form.name || "עריכת מומחה") : "מומחה חדש" },
         ]}
       />
@@ -125,7 +125,7 @@ export default function PersonaEditor() {
       <div className="flex flex-col lg:flex-row gap-8">
         <div className="flex-1">
           <div className="flex items-center justify-between mb-6">
-            <h2 className="text-3xl font-black font-frank text-foreground">
+            <h2 className="text-3xl font-light font-frank text-foreground">
               {isEdit ? "ערוך מומחה" : "בנה מומחה"}
             </h2>
             <SaveIndicator show={showSaved} />
@@ -178,6 +178,18 @@ export default function PersonaEditor() {
                 >
                   התחל שיחה עם {form.name || "המומחה"}
                 </Button>
+                <button
+                  type="button"
+                  className="text-sm text-destructive mt-4 underline-offset-4 hover:underline"
+                  onClick={async () => {
+                    if (!window.confirm(`להסיר את ${form.name} מהחדר? השיחות נשמרות, ואפשר לשחזר.`)) return;
+                    await api.entities.Persona.delete(form.id);
+                    queryClient.invalidateQueries({ queryKey: ["personas"] });
+                    navigate("/experts");
+                  }}
+                >
+                  הסרת המומחה מהחדר
+                </button>
               </>
             )}
           </div>

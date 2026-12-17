@@ -1,39 +1,40 @@
-**Welcome to your Base44 project** 
+# חדר המומחים
 
-**About**
+**שאלה אחת, כמה מוחות.**
+מומחים שענת מגדירה, שיחה עם כל אחד מהם, עימות ביניהם, ותוצר כתוב מכל שיחה.
 
-View and Edit  your app on [Base44.com](http://Base44.com) 
+## כתובות
+1. האתר החי: Vercel, מענף `main` (הכתובת רשומה באפליקציית האפליקציות).
+2. גיבוי: GitHub Pages, נבנה מ-`main` בכל דחיפה.
+3. הקוד: https://github.com/Anat1969/MOMCHIM
 
-This project contains everything you need to run your app locally.
+## מערכת הדפים
+1. **כריכה** (`/`): השולחן העגול, מצויר מהנתונים עצמם.
+2. **פתיחה** (`/open`): כותרת מחושבת, ארבעה מספרים, ומקרא ארבע רמות הידע.
+3. **מומחים** (`/experts`), שיחה (`/chat/:id`) ועריכה (`/persona/:id`).
+4. **עימות** (`/confrontation`): אותה שאלה לכמה מומחים, והעימות נשמר.
+5. **יצירות** (`/works`): כתבה, מאמר, מסה או יצירה מכל שיחה, עם רמת ידע ומקור לכל בלוק.
 
-**Edit the code in your local development environment**
+## איך זה בנוי
+1. Vite, React, Tailwind. בלי התחברות.
+2. הנתונים ב-Supabase, בטבלאות `momchim_*`. קריאה פתוחה, כתיבה רק דרך הפונקציות `momchim_save` ו-`momchim_remove` (אימות, הגבלת קצב, מחיקה רכה).
+3. הבינה בפונקציית Edge בשם `momchim-ai`: Gemini החינמי קודם, Claude רק כגיבוי. המפתחות נשארים בשרת.
+4. בדפדפן יש רק המפתח הציבורי של Supabase.
 
-Any change pushed to the repo will also be reflected in the Base44 Builder.
-
-**Prerequisites:** 
-
-1. Clone the repository using the project's Git URL 
-2. Navigate to the project directory
-3. Install dependencies: `npm install`
-4. Create an `.env.local` file and set the right environment variables
-
+## פיתוח
+```bash
+npm ci
 ```
-VITE_BASE44_APP_ID=your_app_id
-VITE_BASE44_APP_BASE_URL=your_backend_url
-
-e.g.
-VITE_BASE44_APP_ID=cbef744a8545c389ef439ea6
-VITE_BASE44_APP_BASE_URL=https://my-to-do-list-81bfaad7.base44.app
+```bash
+npm run build
 ```
+```bash
+npx vite preview --port 4173
+```
+```bash
+node tests/e2e.cjs
+```
+`WRITE=1` מוסיף בדיקת שמירה משני מכשירים מול הענן, ומסיר את רשומת הבדיקה.
 
-Run the app: `npm run dev`
-
-**Publish your changes**
-
-Open [Base44.com](http://Base44.com) and click on Publish.
-
-**Docs & Support**
-
-Documentation: [https://docs.base44.com/Integrations/Using-GitHub](https://docs.base44.com/Integrations/Using-GitHub)
-
-Support: [https://app.base44.com/support](https://app.base44.com/support)
+## מה לא שולחים
+השיחות עוברות למודל חינמי. לא כותבים בהן מידע אישי או רגיש.
