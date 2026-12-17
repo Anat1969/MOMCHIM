@@ -1,11 +1,14 @@
 // יצירות: פונה ליצר. שיחה הופכת לאחד מארבעה תוצרים, ארבעה מנגנוני חשיבה.
 // המנוע רץ בתוך האפליקציה, בלחיצה. כל עובדה מצביעה על ההודעה שבה נאמרה.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { useRoom, isDebate } from "@/lib/room";
 import Rich from "@/components/Rich";
+import { buildDraft, isVerdict, short, speakerOf } from "@/lib/outputs";
+import { personaColor } from "@/lib/spectrum";
+import SpectrumScale from "@/components/SpectrumScale";
 import { IconReport, IconArticle, IconEssay, IconCreation, IconPrint, IconShare, IconSave, IconTrash } from "@/components/icons";
 
 export const KINDS = [
@@ -16,30 +19,79 @@ export const KINDS = [
 ];
 const kindOf = (id) => KINDS.find((k) => k.id === id) || KINDS[0];
 const LEVEL = { fact: "עובדה", interpretation: "פרשנות", hypothesis: "השערה", imagination: "דמיון" };
-const short = (t, n) => { const s = String(t || "").replace(/\*\*/g, "").replace(/\s+/g, " ").trim(); return s.length > n ? `${s.slice(0, n)}…` : s; };
+export const VERDICT_BY = "אדריכל העל המתכנן, בתיאום עם אדריכל העיר המכוון";
 const day = (iso) => new Date(iso).toLocaleDateString("he-IL", { day: "numeric", month: "numeric", year: "2-digit" });
 
-function Board({ work, personaName }) {
+function Ruling({ block, onSave }) {
+  const [text, setText] = useState(null);
+  const editing = text !== null;
+  return (
+    <section className="blk blk-ruling" data-ruling>
+      <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap", marginBottom: 4 }}>
+        <h3 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>{block.heading}</h3>
+        <span className="lvl lvl-ruling">{block.approved ? "הכרעה" : "הצעת הכרעה"}</span>
+        {onSave && !editing && (
+          <button type="button" className="label no-print" style={{ textDecoration: "underline", cursor: "pointer", background: "none", border: 0 }}
+            onClick={() => setText(block.text.replace(/\*\*/g, ""))}>{block.approved ? "עריכה" : "להכריע בעצמי"}</button>
+        )}
+        {onSave && !editing && !block.approved && (
+          <button type="button" className="label no-print" style={{ textDecoration: "underline", cursor: "pointer", background: "none", border: 0 }}
+            onClick={() => onSave(block.text)}>אישור ההצעה</button>
+        )}
+      </div>
+      {editing ? (
+        <div className="no-print" style={{ display: "grid", gap: 6 }} data-voice-row>
+          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} aria-label={block.heading}
+            style={{ width: "100%", padding: 10, border: 0, boxShadow: "var(--shadow-1)", font: "inherit", background: "#fff" }} />
+          <div style={{ display: "flex", gap: 6 }}>
+            <button type="button" className="press press-main btn" disabled={!text.trim()} onClick={() => { onSave(text.trim()); setText(null); }}>שמירת ההכרעה</button>
+            <button type="button" className="press btn" onClick={() => setText(null)}>ביטול</button>
+          </div>
+        </div>
+      ) : <Rich text={block.text} />}
+    </section>
+  );
+}
+
+function Board({ work, personaName, personas = [], onRule }) {
   const [openSource, setOpenSource] = useState(null);
-  const kind = kindOf(work.kind);
+  const verdict = isVerdict(work);
+  const kind = verdict ? { ...kindOf("report"), name: "כתבה מכריעה", verb: "מכריעה", Icon: IconArticle } : kindOf(work.kind);
   const sources = new Map((work.sources || []).map((s) => [s.id, s]));
+  const speaker = (b) => (b.source && sources.has(b.source) && sources.get(b.source).role !== "user" ? speakerOf(sources.get(b.source).text, personas) : null);
+  const voices = verdict ? [...new Map((work.body || []).map(speaker).filter(Boolean).map((p) => [p.id, p])).values()] : [];
   return (
     <article className="a4 rise" data-board>
       <p className="label" style={{ display: "flex", gap: 8, alignItems: "center" }}>
-        <kind.Icon style={{ width: 18, color: "#7a1f2b" }} />{kind.name} · {kind.verb}{personaName ? ` · מתוך שיחה עם ${personaName}` : ""}
+        <kind.Icon style={{ width: 18, color: "#7a1f2b" }} />{kind.name} · {kind.verb}{verdict ? ` · ${VERDICT_BY}` : personaName ? ` · מתוך שיחה עם ${personaName}` : ""}
       </p>
       <h1>{work.title}</h1>
       {work.insight && <p style={{ fontSize: "var(--fs-h3)", margin: "0 0 20px" }}><mark className="insight">{work.insight}</mark></p>}
+      {voices.length > 1 && (
+        <div style={{ display: "grid", gap: 8, margin: "0 0 18px" }} data-voices>
+          <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+            {voices.map((p) => (
+              <span key={p.id} style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: 14 }}>
+                <span style={{ width: 12, height: 12, borderRadius: "50%", background: personaColor(p) }} />{p.name}
+              </span>
+            ))}
+          </div>
+          <SpectrumScale personas={voices} compact />
+        </div>
+      )}
       <div style={{ display: "grid", gap: 14 }}>
         {(work.body || []).map((b, i) =>
-          b.level === "question" ? (
+          b.level === "ruling" ? (
+            <Ruling key={i} block={b} onSave={onRule ? (text) => onRule(i, text) : null} />
+          ) : b.level === "question" ? (
             <div key={i} style={{ marginTop: 8, paddingTop: 14, borderTop: "1px solid var(--rule)" }}>
               <p className="label">השאלה שנשארת פתוחה</p>
               <p style={{ fontSize: "var(--fs-h3)", margin: "4px 0 0", fontFamily: "var(--font-frank)", fontWeight: 300 }}>{b.text}</p>
             </div>
           ) : (
-            <section key={i} className={`blk blk-${b.level}`}>
+            <section key={i} className={`blk blk-${b.level}`} style={speaker(b) ? { borderColor: personaColor(speaker(b)) } : undefined}>
               <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap", marginBottom: 4 }}>
+                {speaker(b) && <span title={speaker(b).name} style={{ width: 12, height: 12, borderRadius: "50%", background: personaColor(speaker(b)), alignSelf: "center" }} />}
                 <h3 style={{ margin: 0, fontSize: 17, fontWeight: 500 }}>{b.heading}</h3>
                 <span className={`lvl lvl-${b.level}`}>{LEVEL[b.level]}</span>
                 {b.source && sources.has(b.source) && (
@@ -52,7 +104,7 @@ function Board({ work, personaName }) {
               <Rich text={b.text} />
               {openSource === i && (
                 <blockquote style={{ margin: "8px 0 0", padding: "8px 12px", background: "var(--rule-soft)", fontSize: 14 }}>
-                  <span className="label">{sources.get(b.source).role === "user" ? "ענת" : "המומחה"}</span>
+                  <span className="label">{sources.get(b.source).role === "user" ? "ענת" : speaker(b)?.name || "המומחה"}</span>
                   <br />{short(sources.get(b.source).text, 420)}
                 </blockquote>
               )}
@@ -62,6 +114,7 @@ function Board({ work, personaName }) {
       </div>
       <p className="label" style={{ marginTop: 24 }}>
         המקור היחיד של התוצר הוא השיחה. המומחה הוא דמות מדומה: "עובדה" כאן פירושה "כך נאמר בשיחה".
+        {verdict && " הצעת ההכרעה נכתבה בידי מודל, והיא הופכת להכרעה רק אחרי אישור או עריכה."}
       </p>
     </article>
   );
@@ -95,21 +148,23 @@ export default function Works() {
   async function compose(kind, session, derivedFrom = null) {
     setError(""); setNote(""); setBusy(kind);
     try {
-      const msgs = session.msgs.slice(-40).map((m, i) => ({ id: `m${i + 1}`, role: m.role, content: m.content }));
-      const persona = isDebate(session) ? "עימות בין כמה מומחים" : (() => { const p = room.personas.find((x) => x.id === session.persona_id); return p ? `${p.name}, ${p.domain}` : "מומחה"; })();
-      const out = await api.integrations.Core.ComposeOutput({ kind, persona, messages: msgs });
-      const used = new Set(out.blocks.map((b) => b.source).filter(Boolean));
-      setDraft({
-        kind, title: out.title, insight: out.insight,
-        body: [...out.blocks, ...(out.question ? [{ level: "question", heading: "", text: out.question, source: "" }] : [])],
-        sources: msgs.filter((m) => used.has(m.id)).map((m) => ({ id: m.id, role: m.role, text: short(m.content, 600) })),
-        session_id: session.id, persona_id: session.persona_id, derived_from: derivedFrom,
-      });
+      setDraft(await buildDraft({ kind, session, msgs: session.msgs, personas: room.personas, derivedFrom }));
       setParams({});
     } catch (e) {
       setError(`התוצר לא נבנה: ${e.message}`);
     }
     setBusy("");
+  }
+
+  // the ruling block of a saved verdict is written, or approved, by the person who decides
+  async function rule(work, index, text) {
+    const body = work.body.map((b, i) => (i === index ? { ...b, text, approved: true } : b));
+    try {
+      const { kind, title, insight, sources, session_id, persona_id, derived_from } = work;
+      await api.entities.Output.update(work.id, { kind, title, insight, body, sources, session_id, persona_id, derived_from });
+      await queryClient.invalidateQueries({ queryKey: ["outputs"] });
+      setNote("ההכרעה נשמרה.");
+    } catch (e) { setError(e.message); }
   }
 
   async function keep() {
@@ -140,8 +195,12 @@ export default function Works() {
     setNote("הקישור הועתק.");
   }
 
+  // the debate page sends here with a debate to rule on
+  const wanted = params.get("s");
+  useEffect(() => { if (wanted && talks.some((t) => t.id === wanted)) setSessionId(wanted); }, [wanted, talks]);
+
   const session = talks.find((t) => t.id === sessionId) || null;
-  const next = shown && !draft ? KINDS[(KINDS.findIndex((k) => k.id === shown.kind) + 1) % KINDS.length] : null;
+  const next = shown && !draft && !isVerdict(shown) ? KINDS[(KINDS.findIndex((k) => k.id === shown.kind) + 1) % KINDS.length] : null;
   const shownSession = shown ? talks.find((t) => t.id === shown.session_id) : null;
 
   return (
@@ -178,6 +237,11 @@ export default function Works() {
                 </button>
               ))}
             </div>
+            {session && isDebate(session) && (
+              <button type="button" className="press press-main btn" data-verdict style={{ marginTop: 8, width: "100%", justifyContent: "center" }} disabled={!!busy} onClick={() => compose("verdict", session)}>
+                <IconArticle style={{ width: 18 }} />{busy === "verdict" ? "נבנית..." : "כתבה מכריעה על העימות"}
+              </button>
+            )}
             {!session && talks.length > 0 && <p className="label" style={{ marginTop: 6 }}>קודם בוחרים שיחה.</p>}
           </div>
 
@@ -226,7 +290,7 @@ export default function Works() {
                   </>
                 )}
               </div>
-              <Board work={shown} personaName={personaName(shown.persona_id)} />
+              <Board work={shown} personaName={personaName(shown.persona_id)} personas={room.personas} onRule={draft ? null : (i, text) => rule(shown, i, text)} />
             </>
           ) : (
             <div className="a4" style={{ display: "grid", alignContent: "center", gap: 18 }}>

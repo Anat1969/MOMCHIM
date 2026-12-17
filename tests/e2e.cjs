@@ -71,6 +71,28 @@ const aoa = process.env.AOA_DIR;
     await ctx.close();
   }
 
+  {
+    // the colour of an expert is its place between the physical and the spiritual
+    const c = await open({ width: 1366, height: 768 });
+    await go(c.page, '/experts');
+    const colors = await c.page.locator('[data-persona-color]').evaluateAll((els) => els.map((e) => e.dataset.personaColor));
+    ok(await c.page.locator('[data-spectrum-scale]').count() >= 1, 'סקלת הצבע מוצגת בדף המומחים');
+    ok(colors.length < 2 || new Set(colors).size === colors.length, 'לכל מומחה צבע משלו על הסקלה');
+    await go(c.page, '/confrontation');
+    ok(await c.page.locator('[data-spectrum-scale]').count() >= 1, 'סקלת הצבע מוצגת בבחירת המשתתפים בעימות');
+    await go(c.page, '/works');
+    const verdict = c.page.locator('button.pick', { hasText: 'כתבה' });
+    const n = await verdict.count();
+    let rulings = 0;
+    for (let i = 0; i < n && !rulings; i++) { await verdict.nth(i).click(); await c.page.waitForTimeout(200); rulings = await c.page.locator('[data-ruling]').count(); }
+    if (rulings) {
+      ok(rulings >= 2, 'כתבה מכריעה מציגה בלוקי הכרעה');
+      const pdf = await c.page.pdf({ format: 'A4' });
+      ok((pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length === 1, 'כתבה מכריעה נכנסת בעמוד A4 אחד');
+    }
+    await c.ctx.close();
+  }
+
   if (process.env.WRITE) {
     const a = await open({ width: 1366, height: 768 });
     await go(a.page, '/persona/new');

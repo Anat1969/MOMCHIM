@@ -9,6 +9,7 @@ import { motion } from "framer-motion";
 import Breadcrumbs from "../components/Breadcrumbs";
 import SaveIndicator from "../components/SaveIndicator";
 import { debounce } from "lodash";
+import { spectrumOf, spectrumColor, spectrumWord, SPECTRUM_GRADIENT } from "@/lib/spectrum";
 
 const FIELDS = [
   { key: "name", label: "שם המומחה", placeholder: "לדוגמה: ד״ר נעמי שפירא", type: "input" },
@@ -159,6 +160,17 @@ export default function PersonaEditor() {
                 )}
               </motion.div>
             ))}
+
+            <div className="space-y-2" data-spectrum-field>
+              <label htmlFor="spectrum" className="text-sm font-semibold text-foreground" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <span style={{ width: 14, height: 14, borderRadius: "50%", background: spectrumColor(spectrumOf(form)) }} />
+                צבע המומחה: בין פיזי לרוחני · {spectrumWord(spectrumOf(form))}
+              </label>
+              <input id="spectrum" type="range" min="0" max="100" step="1" value={spectrumOf(form)}
+                onChange={(e) => handleChange("spectrum", Number(e.target.value))}
+                style={{ width: "100%", height: 10, appearance: "none", background: SPECTRUM_GRADIENT, direction: "rtl", accentColor: spectrumColor(spectrumOf(form)) }} />
+              <p className="label">{Number.isFinite(form.spectrum) ? "נקבע ידנית." : "הצעה לפי תחום הליבה. הזזה קובעת אותו."}</p>
+            </div>
 
             {!isEdit && (
               <Button

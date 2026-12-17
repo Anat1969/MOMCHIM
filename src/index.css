@@ -129,6 +129,8 @@
   .blk-fact { border-color: var(--fact); }
   .blk-interpretation { border-color: var(--interp); }
   .blk-hypothesis { border-color: #b9b8b2; }
+  .blk-ruling { border-color: var(--bordeaux); background: #faf3f4; }
+  .lvl-ruling { background: var(--bordeaux); color: #fff; }
   .blk-imagination { outline: 1px dashed #8a8984; outline-offset: -1px; }
 
   /* הקלטה ותמלול */
@@ -155,8 +157,19 @@
 @media print {
   .topbar, .build-id, .no-print { display: none !important; }
   .app-main { padding: 0; max-width: none; }
-  .a4 { box-shadow: none !important; }
-  body { font-size: 12pt; }
+  @page { size: A4; margin: 12mm; }
+  /* one sheet: the page title and the picker go, the sheet tightens to fit a single A4 */
+  .page-title, .page-aim, .golden-rev > aside { display: none !important; }
+  .golden-rev { display: block !important; }
+  html, body, #root, #root > *, .app-main { min-height: 0 !important; height: auto !important; }
+  .app-main { padding: 0 !important; }
+  .a4 { box-shadow: none !important; padding: 0 !important; max-width: none !important; min-height: 0 !important; font-size: 10pt; line-height: 1.4; }
+  .a4 h1 { font-size: 22pt !important; margin: 4px 0 6px !important; }
+  .a4 h3 { font-size: 11pt !important; }
+  .a4 > div { gap: 7px !important; }
+  .a4 .blk { padding: 3px 10px; break-inside: avoid; }
+  .a4 mark, .a4 .lvl, .a4 .blk-ruling { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-size: 10pt; }
 }
 
 @layer components {

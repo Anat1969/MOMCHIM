@@ -1,5 +1,8 @@
 import { useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
+import { personaColor, bySpectrum } from "@/lib/spectrum";
+import SpectrumScale from "@/components/SpectrumScale";
+import { buildDraft } from "@/lib/outputs";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { Input } from "@/components/ui/input";
@@ -18,15 +21,15 @@ function formatSize(bytes) {
 function ResponseColumn({ persona, responses, isLoading }) {
   const personaResponses = responses.filter((r) => r.persona_id === persona.id);
   return (
-    <div className="flex-1 min-w-[260px] border border-border/30 rounded-xl bg-card overflow-hidden">
-      <div className="p-4 border-b border-border/30 bg-secondary/30">
+    <div className="flex-1 min-w-[260px] bg-card overflow-hidden" data-voice-color={personaColor(persona)} style={{ boxShadow: "var(--shadow-1)", borderTop: `4px solid ${personaColor(persona)}` }}>
+      <div className="p-4 border-b border-border/30">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center">
+          <div className="w-9 h-9 flex items-center justify-center" style={{ background: personaColor(persona) }}>
             <span className="text-primary-foreground font-frank font-bold text-sm">{persona.name?.[0]}</span>
           </div>
           <div>
             <h4 className="font-bold font-frank text-foreground text-sm">{persona.name}</h4>
-            <p className="text-xs text-accent">{persona.tone}</p>
+            <p className="text-xs" style={{ color: "var(--ink-soft)" }}>{persona.domain}</p>
           </div>
         </div>
       </div>
@@ -69,13 +72,17 @@ export default function Confrontation() {
   // The debate is kept in the cloud as it happens, so it can become an output later.
   const debateSession = useRef(null);
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [ruling, setRuling] = useState(false);
+  const [saved, setSaved] = useState(false); // the debate reached the cloud, so it can be ruled on
+  const transcript = useRef([]);
 
   const { data: personas = [] } = useQuery({
     queryKey: ["personas"],
     queryFn: () => api.entities.Persona.list("-updated_date"),
   });
 
-  const selectedPersonas = personas.filter((p) => selectedIds.includes(p.id));
+  const selectedPersonas = bySpectrum(personas.filter((p) => selectedIds.includes(p.id)));
 
   const togglePersona = (id) => {
     setSelectedIds((prev) =>
@@ -149,14 +156,34 @@ export default function Confrontation() {
       }
       const sid = debateSession.current;
       await api.entities.Message.create({ session_id: sid, role: "user", content: currentQuestion });
+      transcript.current.push({ role: "user", content: currentQuestion });
       for (const r of results) {
         const p = personas.find((x) => x.id === r.persona_id);
-        await api.entities.Message.create({ session_id: sid, role: "assistant", content: `**${p?.name || "מומחה"}:** ${r.response}` });
+        const content = `**${p?.name || "מומחה"}:** ${r.response}`;
+        await api.entities.Message.create({ session_id: sid, role: "assistant", content });
+        transcript.current.push({ role: "assistant", content });
       }
+      setSaved(true);
       queryClient.invalidateQueries({ queryKey: ["all-sessions"] });
       queryClient.invalidateQueries({ queryKey: ["all-messages"] });
     } catch (e) {
       setSaveError(e.message);
+    }
+  };
+
+  // The debate ends in a ruling report: built here, kept in the cloud, and opened as an A4 sheet.
+  const rule = async () => {
+    if (!debateSession.current || ruling) return;
+    setRuling(true); setSaveError("");
+    try {
+      const session = { id: debateSession.current, persona_id: `debate:${selectedIds.join(",")}` };
+      const draft = await buildDraft({ kind: "verdict", session, msgs: transcript.current, personas });
+      const row = await api.entities.Output.create(draft);
+      await queryClient.invalidateQueries({ queryKey: ["outputs"] });
+      navigate(`/works?o=${row.id}`);
+    } catch (e) {
+      setSaveError(e.message);
+      setRuling(false);
     }
   };
 
@@ -189,7 +216,7 @@ export default function Confrontation() {
     <div>
       <div style={{ marginBottom: 18 }}>
         <h1 className="page-title">שאלה אחת, כמה תשובות</h1>
-        <p className="page-aim">בוחרים 2 עד 4 מומחים ושואלים פעם אחת. התובנה נמצאת בפער שבין התשובות.</p>
+        <p className="page-aim">בוחרים 2 עד 4 מומחים ושואלים פעם אחת. העימות מסתיים בכתבה מכריעה, מנקודת המבט של אדריכל העל.</p>
       </div>
 
       {personas.length < 2 ? (
@@ -200,13 +227,15 @@ export default function Confrontation() {
       ) : (
         <>
           {/* Persona Selection */}
-          {selectedIds.length < 2 && (
+          {questionsAsked.length === 0 && !isAsking && (
             <div className="mb-8">
-              <p className="label mb-3">מי משתתף · נבחרו {selectedIds.length} מתוך 2 לפחות</p>
+              <p className="label mb-3">מי משתתף · נבחרו {selectedIds.length}, בין 2 ל-4 · ככל שהצבעים רחוקים, הפער גדול</p>
+              <div className="mb-4"><SpectrumScale personas={personas.filter((p) => selectedIds.includes(p.id))} /></div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {personas.map((p) => (
+                {bySpectrum(personas).map((p) => (
                   <button
                     key={p.id}
+                    style={{ borderInlineStart: `6px solid ${personaColor(p)}` }}
                     onClick={() => togglePersona(p.id)}
                     type="button"
                     aria-pressed={selectedIds.includes(p.id)}
@@ -235,13 +264,13 @@ export default function Confrontation() {
                 <p className="text-sm text-muted-foreground">משתתפים:</p>
                 <div className="flex gap-2 flex-wrap flex-1">
                   {selectedPersonas.map((p) => (
-                    <span key={p.id} className="px-3 py-1 rounded-full bg-primary text-primary-foreground text-xs font-medium">
+                    <span key={p.id} className="px-3 py-1 text-xs font-medium" style={{ background: personaColor(p), color: "#fff" }}>
                       {p.name}
                     </span>
                   ))}
                 </div>
                 <button
-                  onClick={() => { setSelectedIds([]); setAllResponses([]); setQuestionsAsked([]); setAttachedDoc(null); }}
+                  onClick={() => { setSelectedIds([]); setAllResponses([]); setQuestionsAsked([]); setAttachedDoc(null); debateSession.current = null; transcript.current = []; setSaved(false); }}
                   className="text-xs text-muted-foreground hover:text-foreground transition-colors"
                 >
                   בחר מחדש
@@ -255,11 +284,11 @@ export default function Confrontation() {
                   </button>
                 )}
                 {questionsAsked.length > 0 && !isAsking && (
-                  <Link to="/works" className="px-3 py-1.5 text-xs bg-primary text-primary-foreground shadow-sm">
-                    להפוך את העימות לתוצר
-                  </Link>
+                  <button type="button" onClick={rule} disabled={ruling || !saved} data-rule className="press press-main btn">
+                    {ruling ? "ההכרעה נכתבת..." : "כתבה מכריעה"}
+                  </button>
                 )}
-                {saveError && <span className="text-xs text-destructive">העימות לא נשמר בענן: {saveError}</span>}
+                {saveError && <span className="text-xs text-destructive">לא נשמר: {saveError}</span>}
               </div>
 
               {/* Document attachment for confrontation */}
