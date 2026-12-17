@@ -88,6 +88,15 @@ function Illustration({ work, onMake }) {
   );
 }
 
+// A square frame for the picture that is made from the prompt. It prints with the download.
+function ImageFrame() {
+  return (
+    <div className="image-frame" data-image-frame aria-label="מקום לתמונה, יחס 1:1">
+      <span className="label">מקום לתמונה · 1:1</span>
+    </div>
+  );
+}
+
 function Board({ work, personaName, personas = [], onRule, onMake = null }) {
   const [openSource, setOpenSource] = useState(null);
   const verdict = isVerdict(work);
@@ -148,6 +157,7 @@ function Board({ work, personaName, personas = [], onRule, onMake = null }) {
         )}
       </div>
       <Illustration work={work} onMake={onMake} />
+      <ImageFrame />
       <p className="label" style={{ marginTop: 24 }}>
         המקור היחיד של התוצר הוא השיחה. המומחה הוא דמות מדומה: "עובדה" כאן פירושה "כך נאמר בשיחה".
         {verdict && " הצעת ההכרעה נכתבה בידי מודל, והיא הופכת להכרעה רק אחרי אישור או עריכה."}
