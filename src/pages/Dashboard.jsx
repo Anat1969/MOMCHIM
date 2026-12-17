@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { base44 } from "@/api/base44Client";
+import { api } from "@/api/client";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import Breadcrumbs from "../components/Breadcrumbs";
 import PersonaCard from "../components/PersonaCard";
 import EmptyState from "../components/EmptyState";
+import RestoreBackup from "../components/RestoreBackup";
 
 function QuickAction({ to, title, description }) {
   return (
@@ -25,7 +26,7 @@ function QuickAction({ to, title, description }) {
 export default function Dashboard() {
   const { data: personas = [], isLoading } = useQuery({
     queryKey: ["personas"],
-    queryFn: () => base44.entities.Persona.list("-updated_date"),
+    queryFn: () => api.entities.Persona.list("-updated_date"),
   });
 
   return (
@@ -48,8 +49,10 @@ export default function Dashboard() {
           ) : personas.length === 0 ? (
             <EmptyState
               title="עדיין אין מומחים"
-              description="צור את המומחה הראשון שלך — תבחר לו שם, תחום, וטון דיבור, והוא יהיה מוכן לשיחה."
-            />
+              description="אם כבר יש לך מומחים מקובץ גיבוי, אפשר לטעון אותם כאן. אחרת אפשר ליצור מומחה חדש — שם, תחום וטון דיבור, והוא מוכן לשיחה."
+            >
+              <RestoreBackup />
+            </EmptyState>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {personas.map((persona, i) => (

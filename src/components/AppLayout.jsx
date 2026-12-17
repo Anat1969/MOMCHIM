@@ -1,8 +1,30 @@
 import { Outlet, Link, useLocation } from "react-router-dom";
+import { useEffect, useState } from "react";
 import ThemeSwitcher from "./ThemeSwitcher";
+import { getSettings } from "@/api/settings";
+
+
+/** Names whatever still has to be connected before the app is fully usable. */
+function useMissingSetup() {
+  const read = () => {
+    const { anthropicKey, supabaseKey } = getSettings();
+    const missing = [];
+    if (!supabaseKey) missing.push("מאגר הנתונים");
+    if (!anthropicKey) missing.push("מנוע ה-AI");
+    return missing;
+  };
+  const [missing, setMissing] = useState(read);
+  useEffect(() => {
+    const update = () => setMissing(read());
+    window.addEventListener("momchim-settings", update);
+    return () => window.removeEventListener("momchim-settings", update);
+  }, []);
+  return missing;
+}
 
 export default function AppLayout() {
   const location = useLocation();
+  const missing = useMissingSetup();
 
   return (
     <div className="min-h-screen bg-background" dir="rtl">
@@ -47,10 +69,34 @@ export default function AppLayout() {
             >
               עימות
             </Link>
+            <Link
+              to="/settings"
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-1.5 ${
+                location.pathname === "/settings"
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground hover:bg-secondary"
+              }`}
+            >
+              הגדרות
+              {missing.length > 0 && (
+                <span
+                  title="יש הגדרות שצריך להשלים"
+                  className="w-2 h-2 rounded-full bg-amber-400"
+                />
+              )}
+            </Link>
             <ThemeSwitcher />
           </nav>
         </div>
       </header>
+      {missing.length > 0 && location.pathname !== "/settings" && (
+        <div className="bg-accent/10 border-b border-accent/30 text-sm text-foreground">
+          <div className="max-w-7xl mx-auto px-6 py-2.5">
+            נותר לחבר: {missing.join(" ו")}.{" "}
+            <Link to="/settings" className="text-accent font-bold underline">חיבור עכשיו</Link>
+          </div>
+        </div>
+      )}
       <main className="max-w-7xl mx-auto px-6 py-8">
         <Outlet />
       </main>
