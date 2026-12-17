@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { createPortal } from "react-dom";
-import { api } from "@/api/client";
+import { api, getFile } from "@/api/client";
+
 import { useRoom, isDebate } from "@/lib/room";
 import Rich from "@/components/Rich";
 import { buildDraft, isVerdict, short, speakerOf } from "@/lib/outputs";
@@ -58,7 +59,7 @@ function Ruling({ block, onSave }) {
 function Illustration({ work, onMake }) {
   const [copied, setCopied] = useState(false);
   const [making, setMaking] = useState(false);
-  const ill = work.illustration;
+  const ill = work.illustration?.prompt ? work.illustration : null;
   async function copy() {
     await navigator.clipboard.writeText(ill.prompt);
     setCopied(true);
@@ -89,15 +90,33 @@ function Illustration({ work, onMake }) {
 }
 
 // A square frame for the picture that is made from the prompt. It prints with the download.
-function ImageFrame() {
+// The picture comes by paste (Ctrl+V on the frame) or by a file choice; the buttons do not print.
+function ImageFrame({ image, onAttach }) {
+  const [src, setSrc] = useState(null);
+  useEffect(() => {
+    if (!image) { setSrc(null); return undefined; }
+    let url = null;
+    let alive = true;
+    getFile(image).then(({ blob }) => { if (alive) { url = URL.createObjectURL(blob); setSrc(url); } }).catch(() => setSrc(null));
+    return () => { alive = false; if (url) URL.revokeObjectURL(url); };
+  }, [image]);
+  const pick = (file) => { if (file && onAttach) onAttach(file); };
   return (
-    <div className="image-frame" data-image-frame aria-label="מקום לתמונה, יחס 1:1">
-      <span className="label">מקום לתמונה · 1:1</span>
+    <div className="image-frame" data-image-frame tabIndex={0} aria-label="מקום לתמונה, יחס 1:1"
+      onPaste={(e) => { const f = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"))?.getAsFile(); if (f) { e.preventDefault(); pick(f); } }}>
+      {src ? <img src={src} alt="התמונה שנוצרה מהפרומפט" data-image-picture style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+        : <span className="label">מקום לתמונה · 1:1</span>}
+      {onAttach && (
+        <label className="label no-print" style={{ position: "absolute", bottom: 6, insetInlineStart: 6, background: "#fff", padding: "2px 6px", cursor: "pointer", textDecoration: "underline" }}>
+          {src ? "החלפת התמונה" : "הדבקה (Ctrl+V) או בחירת קובץ"}
+          <input type="file" accept="image/*" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
+        </label>
+      )}
     </div>
   );
 }
 
-function Board({ work, personaName, personas = [], onRule, onMake = null }) {
+function Board({ work, personaName, personas = [], onRule, onMake = null, onAttach = null }) {
   const [openSource, setOpenSource] = useState(null);
   const verdict = isVerdict(work);
   const kind = verdict ? { ...kindOf("report"), name: "כתבה מכריעה", verb: "מכריעה", Icon: IconArticle } : kindOf(work.kind);
@@ -157,7 +176,7 @@ function Board({ work, personaName, personas = [], onRule, onMake = null }) {
         )}
       </div>
       <Illustration work={work} onMake={onMake} />
-      <ImageFrame />
+      <ImageFrame image={work.illustration?.image} onAttach={onAttach} />
       <p className="label" style={{ marginTop: 24 }}>
         המקור היחיד של התוצר הוא השיחה. המומחה הוא דמות מדומה: "עובדה" כאן פירושה "כך נאמר בשיחה".
         {verdict && " הצעת ההכרעה נכתבה בידי מודל, והיא הופכת להכרעה רק אחרי אישור או עריכה."}
@@ -224,11 +243,23 @@ export default function Works() {
     try {
       const blocks = (work.body || []).filter((b) => b.level !== "question").map(({ heading, text }) => ({ heading, text: String(text || "").replace(/\*\*/g, "") }));
       const { sentence, prompt } = await api.integrations.Core.Illustrate({ title: work.title, insight: work.insight, blocks });
-      const illustration = { sentence, prompt, at: new Date().toISOString() };
+      const illustration = { ...(work.illustration || {}), sentence, prompt, at: new Date().toISOString() };
       if (draft) { setDraft({ ...draft, illustration }); return; }
       await persistWork(work, { illustration });
       setNote("פרומפט ההמחשה נשמר.");
     } catch (e) { setError(`ההמחשה לא נבנתה: ${e.message}`); }
+  }
+
+  // the picture for the frame: uploaded once, then kept with the work
+  async function attachImage(work, file) {
+    setError(""); setNote("");
+    try {
+      const { file_url } = await api.integrations.Core.UploadFile({ file });
+      const illustration = { ...(work.illustration || {}), image: file_url };
+      if (draft) { setDraft({ ...draft, illustration }); return; }
+      await persistWork(work, { illustration });
+      setNote("התמונה נשמרה בתוצר.");
+    } catch (e) { setError(`התמונה לא נשמרה: ${e.message}`); }
   }
 
   // "הורדת כל התוצרים": every saved work is rendered as its own A4 page, then the print dialog opens
@@ -369,7 +400,7 @@ export default function Works() {
                   </>
                 )}
               </div>
-              <Board work={shown} personaName={personaName(shown.persona_id)} personas={room.personas} onRule={draft ? null : (i, text) => rule(shown, i, text)} onMake={() => illustrate(shown)} />
+              <Board work={shown} personaName={personaName(shown.persona_id)} personas={room.personas} onRule={draft ? null : (i, text) => rule(shown, i, text)} onMake={() => illustrate(shown)} onAttach={(file) => attachImage(shown, file)} />
             </>
           ) : (
             <div className="a4" style={{ display: "grid", alignContent: "center", gap: 18 }}>
