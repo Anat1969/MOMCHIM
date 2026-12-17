@@ -90,6 +90,35 @@ const aoa = process.env.AOA_DIR;
       const pdf = await c.page.pdf({ format: 'A4' });
       ok((pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length === 1, 'כתבה מכריעה נכנסת בעמוד A4 אחד');
     }
+    // הורדת כל התוצרים: דף A4 לכל תוצר, כל תוצר עם פרומפט המחשה, ואף תוצר לא נחתך
+    const dl = c.page.locator('[data-print-all]').first();
+    if (await dl.isEnabled()) {
+      const total = Number((await dl.textContent()).match(/\((\d+)\)/)[1]);
+      await c.page.evaluate(() => { window.print = () => { window.__sheets = document.querySelectorAll('.print-all .a4').length; window.__sheetsOn = document.body.classList.contains('printing-all'); }; });
+      await dl.click(); await c.page.waitForTimeout(500);
+      const got = await c.page.evaluate(() => ({ n: window.__sheets, on: window.__sheetsOn }));
+      ok(got.on && got.n === total, `הורדת כל התוצרים: ${total} דפי A4 בלחיצה אחת`);
+      ok(await c.page.locator('.print-all [data-illus-copy]').count() === total, 'לכל תוצר בהורדה יש פרומפט המחשה');
+      await c.page.emulateMedia({ media: 'print' });
+      const fit = await c.page.evaluate(() => [...document.querySelectorAll('.print-all .a4')].every((e) => e.scrollHeight <= e.clientHeight + 2));
+      await c.page.emulateMedia({ media: 'screen' });
+      ok(fit, 'כל תוצר נכנס בגובה דף A4 אחד בלי לחתוך תוכן');
+      await c.page.evaluate(() => document.body.classList.remove('printing-all'));
+    }
+    // ה-PDF נבנה בהקשר נקי (בלי בחירת כתבה), כי הדפסה מפעילה afterprint והתוצרים נסגרים
+    const fresh = await open({ width: 1366, height: 768 });
+    await go(fresh.page, '/works');
+    const dl2 = fresh.page.locator('[data-print-all]').first();
+    if (await dl2.isEnabled()) {
+      const total = Number((await dl2.textContent()).match(/\((\d+)\)/)[1]);
+      await fresh.page.evaluate(() => { window.print = () => {}; });
+      await dl2.click(); await fresh.page.waitForTimeout(400);
+      await fresh.page.emulateMedia({ media: 'print' });
+      const pdf = await fresh.page.pdf({ format: 'A4' });
+      const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+      ok(pages === total, `ה-PDF של כל התוצרים הוא עמוד לכל תוצר (${pages} עמודים ל-${total} תוצרים)`);
+    }
+    await fresh.ctx.close();
     await c.ctx.close();
   }
 

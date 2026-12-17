@@ -2,6 +2,7 @@
 // Free Gemini first (GEMINI_API_KEY), Claude only as a fallback. The key never reaches the browser.
 // mode "chat": { prompt, files? } -> { text, by }
 // mode "output": { kind, persona, messages:[{id, role, content}] } -> { title, insight, blocks, question, by }. kind "verdict" is the ruling report of a debate; a draft that fails review() gets one more round
+// mode "illustration": { title, insight, blocks } -> { sentence, prompt, by }: one Hebrew sentence and an image prompt for the insight
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -97,7 +98,7 @@ async function viaClaude(key: string, system: string, parts: Part[], schema?: un
     : { type: 'image', source: { type: 'base64', media_type: p.inlineData!.mimeType, data: p.inlineData!.data } })
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, max_tokens: 4000, system: schema ? `${system}\nהחזר JSON בלבד, עם השדות title, insight, question, blocks (level, heading, text, source).` : system, messages: [{ role: 'user', content }] }),
+    body: JSON.stringify({ model, max_tokens: 4000, system: schema ? `${system}\nהחזר JSON בלבד, בדיוק לפי השדות שמוגדרו בהוראות.` : system, messages: [{ role: 'user', content }] }),
     signal: AbortSignal.timeout(40000),
   })
   if (!r.ok) throw Object.assign(new Error(`Claude ${r.status}`), { status: r.status })
@@ -154,6 +155,34 @@ function tight(t: string) {
   return words(clause).length >= 3 && words(clause).length <= 8 ? clause : words(t).slice(0, 8).join(' ')
 }
 
+const ILLUS_STYLE = `אתה מעצב תמונות לחדר המומחים. מקבלים כותרת, תובנה ובלוקים של תוצר כתוב, ומחזירים שני שדות.
+sentence: משפט אחד בעברית שמפרש את התובנה בתמונה: מה התמונה צריכה לומר. לא חוזרים על הכותרת.
+prompt: פרומפט להמחשה בעברית, בפסקה אחת, ביחס 1:1. מזקקים את הרעיון המרכזי ומתרגמים אותו לחומר, לאור, למרקם ולמתח. סגנון צילום תיעודי. מוסיפים "ללא טקסט (No text)" ו"ללא חלוקה למסגרות (No frame divisions)". בתוך הפרומפט בלבד, שתיים עד שלוש מילות קסם באנגלית, למשל cinematic, documentary, photorealistic.
+לא מוסיפים עובדות, שמות או מספרים שאינם בתוצר. בלי אימוג'י ובלי סימני קריאה.`
+const ILLUS_SCHEMA = { type: 'OBJECT', required: ['sentence', 'prompt'], properties: { sentence: { type: 'STRING' }, prompt: { type: 'STRING' } } }
+
+async function illustrate(b: Record<string, unknown>): Promise<Response> {
+  const title = s(b.title, 160), insight = s(b.insight, 160)
+  if (!title || !insight) return json({ error: 'חסרה תובנה' }, 400)
+  const body = (Array.isArray(b.blocks) ? b.blocks : []).slice(0, 8).map((x) => { const o = x as Record<string, unknown>; return `${s(o.heading, 60)}: ${s(o.text, 300)}` }).join('\n')
+  const parts: Part[] = [{ text: `כותרת: ${title}\nתובנה: ${insight}\nבלוקים:\n${body}` }]
+  const errors: string[] = []
+  for (const [name, key, run] of [['gemini', Deno.env.get('GEMINI_API_KEY')?.trim(), viaGemini], ['claude', Deno.env.get('ANTHROPIC_API_KEY')?.trim(), viaClaude]] as const) {
+    if (!key) continue
+    try {
+      const { text, model } = await run(key, ILLUS_STYLE, parts, ILLUS_SCHEMA)
+      const out = JSON.parse(text)
+      const sentence = plain(s(out.sentence, 240)), prompt = s(out.prompt, 900)
+      if (!sentence || prompt.length < 40) throw new Error('תשובה חסרה')
+      return json({ sentence, prompt, by: name, model })
+    } catch (err) {
+      const status = (err as { status?: number }).status
+      errors.push(status ? `${name} ${status}` : `${name}: ${String((err as Error).message ?? err)}`)
+    }
+  }
+  return json({ error: errors.join(', ') || 'אין מפתח AI' }, 502)
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   if (req.method !== 'POST') return json({ error: 'POST בלבד' }, 405)
@@ -164,6 +193,8 @@ Deno.serve(async (req) => {
 
   let b: Record<string, unknown>
   try { b = await req.json() } catch { return json({ error: 'גוף בקשה לא תקין' }, 400) }
+
+  if (b.mode === 'illustration') return illustrate(b)
 
   let system: string, parts: Part[], schema: unknown, ids: string[] = []
   if (b.mode === 'output') {

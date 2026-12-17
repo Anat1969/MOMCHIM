@@ -61,6 +61,11 @@ export function composeOutput({ kind, persona, messages }) {
   return call({ mode: "output", kind, persona, messages });
 }
 
+/** One Hebrew sentence that reads the insight, and an image prompt for it (1:1, no text in the picture). */
+export function illustrationFor({ title, insight, blocks = [] }) {
+  return call({ mode: "illustration", title, insight, blocks });
+}
+
 /** Text of an uploaded text / docx / csv file. */
 export async function extractText({ file_url }) {
   try {

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
+import { createPortal } from "react-dom";
 import { api } from "@/api/client";
 import { useRoom, isDebate } from "@/lib/room";
 import Rich from "@/components/Rich";
@@ -53,7 +54,41 @@ function Ruling({ block, onSave }) {
   );
 }
 
-function Board({ work, personaName, personas = [], onRule }) {
+// The image prompt sits in a button: a click copies it. The sentence reads the insight for the reader.
+function Illustration({ work, onMake }) {
+  const [copied, setCopied] = useState(false);
+  const [making, setMaking] = useState(false);
+  const ill = work.illustration;
+  async function copy() {
+    await navigator.clipboard.writeText(ill.prompt);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1600);
+  }
+  async function make() {
+    setMaking(true);
+    try { await onMake(); } finally { setMaking(false); }
+  }
+  if (!ill && !onMake) return null;
+  return (
+    <section data-illustration style={{ marginTop: 18, paddingTop: 12, borderTop: "1px solid var(--rule)" }}>
+      <p className="label">המחשת התובנה</p>
+      {ill ? (
+        <>
+          <p data-illus-sentence style={{ fontFamily: "var(--font-frank)", fontWeight: 300, fontSize: "var(--fs-h3)", margin: "4px 0 8px" }}>{ill.sentence}</p>
+          <button type="button" data-illus-copy dir="auto" onClick={copy} title="העתקת הפרומפט"
+            style={{ display: "block", width: "100%", textAlign: "start", padding: "10px 12px", background: "var(--rule-soft)", border: 0, cursor: "pointer", font: "inherit", fontSize: 14, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
+            {ill.prompt}
+          </button>
+          <span className="label no-print">{copied ? "הועתק" : "לחיצה על הפרומפט מעתיקה אותו"}</span>
+        </>
+      ) : (
+        <button type="button" className="press btn no-print" disabled={making} onClick={make}>{making ? "בונה..." : "בניית פרומפט המחשה"}</button>
+      )}
+    </section>
+  );
+}
+
+function Board({ work, personaName, personas = [], onRule, onMake = null }) {
   const [openSource, setOpenSource] = useState(null);
   const verdict = isVerdict(work);
   const kind = verdict ? { ...kindOf("report"), name: "כתבה מכריעה", verb: "מכריעה", Icon: IconArticle } : kindOf(work.kind);
@@ -112,6 +147,7 @@ function Board({ work, personaName, personas = [], onRule }) {
           )
         )}
       </div>
+      <Illustration work={work} onMake={onMake} />
       <p className="label" style={{ marginTop: 24 }}>
         המקור היחיד של התוצר הוא השיחה. המומחה הוא דמות מדומה: "עובדה" כאן פירושה "כך נאמר בשיחה".
         {verdict && " הצעת ההכרעה נכתבה בידי מודל, והיא הופכת להכרעה רק אחרי אישור או עריכה."}
@@ -156,16 +192,45 @@ export default function Works() {
     setBusy("");
   }
 
+  // a saved work is written whole: the fields that change, and the rest as they are
+  async function persistWork(work, changes) {
+    const { kind, title, insight, body, sources, session_id, persona_id, derived_from, illustration } = work;
+    await api.entities.Output.update(work.id, { kind, title, insight, body, sources, session_id, persona_id, derived_from, illustration, ...changes });
+    await queryClient.invalidateQueries({ queryKey: ["outputs"] });
+  }
+
   // the ruling block of a saved verdict is written, or approved, by the person who decides
   async function rule(work, index, text) {
     const body = work.body.map((b, i) => (i === index ? { ...b, text, approved: true } : b));
     try {
-      const { kind, title, insight, sources, session_id, persona_id, derived_from } = work;
-      await api.entities.Output.update(work.id, { kind, title, insight, body, sources, session_id, persona_id, derived_from });
-      await queryClient.invalidateQueries({ queryKey: ["outputs"] });
+      await persistWork(work, { body });
       setNote("ההכרעה נשמרה.");
     } catch (e) { setError(e.message); }
   }
+
+  // one image prompt and one Hebrew sentence per work; a draft keeps them until it is added to the library
+  async function illustrate(work) {
+    setError(""); setNote("");
+    try {
+      const blocks = (work.body || []).filter((b) => b.level !== "question").map(({ heading, text }) => ({ heading, text: String(text || "").replace(/\*\*/g, "") }));
+      const { sentence, prompt } = await api.integrations.Core.Illustrate({ title: work.title, insight: work.insight, blocks });
+      const illustration = { sentence, prompt, at: new Date().toISOString() };
+      if (draft) { setDraft({ ...draft, illustration }); return; }
+      await persistWork(work, { illustration });
+      setNote("פרומפט ההמחשה נשמר.");
+    } catch (e) { setError(`ההמחשה לא נבנתה: ${e.message}`); }
+  }
+
+  // "הורדת כל התוצרים": every saved work is rendered as its own A4 page, then the print dialog opens
+  const [printingAll, setPrintingAll] = useState(false);
+  useEffect(() => {
+    if (!printingAll) return undefined;
+    document.body.classList.add("printing-all");
+    const done = () => { document.body.classList.remove("printing-all"); setPrintingAll(false); };
+    window.addEventListener("afterprint", done);
+    const t = setTimeout(() => window.print(), 150);
+    return () => { clearTimeout(t); window.removeEventListener("afterprint", done); document.body.classList.remove("printing-all"); };
+  }, [printingAll]);
 
   async function keep() {
     setBusy("save"); setError("");
@@ -250,6 +315,10 @@ export default function Works() {
 
           <div>
             <p className="label">הספרייה · {KINDS.map((k) => `${k.name} ${counts[k.id]}`).join(" · ")}</p>
+            <button type="button" className="press btn" data-print-all style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
+              disabled={!saved.length || printingAll} onClick={() => setPrintingAll(true)}>
+              <IconPrint style={{ width: 18 }} />{printingAll ? "מכין..." : `הורדת כל התוצרים (${saved.length}), דף A4 לכל תוצר`}
+            </button>
             <div style={{ display: "grid", gap: 6, marginTop: 6, maxHeight: "30vh", overflow: "auto", padding: 2 }}>
               {!saved.length && <p style={{ fontSize: 14, margin: 0 }}>הספרייה ריקה. התוצר הראשון ייווצר בלחיצה אחת.</p>}
               {saved.map((o) => {
@@ -290,7 +359,7 @@ export default function Works() {
                   </>
                 )}
               </div>
-              <Board work={shown} personaName={personaName(shown.persona_id)} personas={room.personas} onRule={draft ? null : (i, text) => rule(shown, i, text)} />
+              <Board work={shown} personaName={personaName(shown.persona_id)} personas={room.personas} onRule={draft ? null : (i, text) => rule(shown, i, text)} onMake={() => illustrate(shown)} />
             </>
           ) : (
             <div className="a4" style={{ display: "grid", alignContent: "center", gap: 18 }}>
@@ -306,6 +375,14 @@ export default function Works() {
           )}
         </section>
       </div>
+      {printingAll && createPortal(
+        <div className="print-all" data-print-all-sheets>
+          {saved.map((o) => (
+            <Board key={o.id} work={o} personaName={personaName(o.persona_id)} personas={room.personas} onRule={null} onMake={null} />
+          ))}
+        </div>,
+        document.body,
+      )}
     </div>
   );
 }
