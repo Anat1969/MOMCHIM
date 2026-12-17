@@ -2,7 +2,7 @@
 // Free Gemini first (GEMINI_API_KEY), Claude only as a fallback. The key never reaches the browser.
 // mode "chat": { prompt, files? } -> { text, by }
 // mode "output": { kind, persona, messages:[{id, role, content}] } -> { title, insight, blocks, question, by }. kind "verdict" is the ruling report of a debate; a draft that fails review() gets one more round
-// mode "illustration": { title, insight, blocks } -> { sentence, prompt, by }: one Hebrew sentence and an image prompt for the insight
+// mode "illustration": { title, insight, blocks } -> { sentence, prompt, by }: one Hebrew sentence and an English image prompt for the insight
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -157,7 +157,7 @@ function tight(t: string) {
 
 const ILLUS_STYLE = `אתה מעצב תמונות לחדר המומחים. מקבלים כותרת, תובנה ובלוקים של תוצר כתוב, ומחזירים שני שדות.
 sentence: משפט אחד בעברית שמפרש את התובנה בתמונה: מה התמונה צריכה לומר. לא חוזרים על הכותרת.
-prompt: פרומפט להמחשה בעברית, בפסקה אחת, ביחס 1:1. מזקקים את הרעיון המרכזי ומתרגמים אותו לחומר, לאור, למרקם ולמתח. סגנון צילום תיעודי. מוסיפים "ללא טקסט (No text)" ו"ללא חלוקה למסגרות (No frame divisions)". בתוך הפרומפט בלבד, שתיים עד שלוש מילות קסם באנגלית, למשל cinematic, documentary, photorealistic.
+prompt: פרומפט להמחשה באנגלית בלבד, בפסקה אחת, ביחס 1:1 (1:1 aspect ratio). מזקקים את הרעיון המרכזי ומתרגמים אותו לחומר, לאור, למרקם ולמתח. סגנון צילום תיעודי (documentary). מוסיפים "No text" ו"No frame divisions" בסוף הפרומפט. בתוך הפרומפט בלבד, שתיים עד שלוש מילות קסם, למשל cinematic, documentary, photorealistic.
 לא מוסיפים עובדות, שמות או מספרים שאינם בתוצר. בלי אימוג'י ובלי סימני קריאה.`
 const ILLUS_SCHEMA = { type: 'OBJECT', required: ['sentence', 'prompt'], properties: { sentence: { type: 'STRING' }, prompt: { type: 'STRING' } } }
 
