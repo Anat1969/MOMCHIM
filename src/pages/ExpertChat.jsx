@@ -314,7 +314,7 @@ export default function ExpertChat() {
     <div>
       <Breadcrumbs
         items={[
-          { label: "דשבורד", href: "/" },
+          { label: "מומחים", href: "/experts" },
           { label: persona.name, href: `/persona/${persona.id}` },
           { label: "שיחה" },
         ]}
@@ -482,7 +482,7 @@ export default function ExpertChat() {
 
           {/* Input bar */}
           <div className="px-4 py-3 border-t border-border bg-secondary/10 flex-shrink-0">
-            <div className="flex gap-2 items-center">
+            <div className="flex gap-2 items-center" data-voice-row>
               <FileUploadZone
                 onFile={handleFileReady}
                 currentCount={documents.length}

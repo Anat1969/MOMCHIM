@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getFile, isStoredFileUrl } from "@/api/backend";
+import { getFile, isStoredFileUrl } from "@/api/supabase";
 
 /** Resolves a `stored-file:` URL (browser/GitHub storage) into a URL the browser can display. */
 export function useFileUrl(url) {

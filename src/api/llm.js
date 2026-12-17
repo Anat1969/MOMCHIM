@@ -1,21 +1,19 @@
-// Calls Claude directly from the browser with the user's own API key.
-import Anthropic from "@anthropic-ai/sdk";
-import { getSettings } from "./settings";
-import { getFile } from "./backend";
-import { blobToBase64 } from "./github";
+// The experts answer through the app's own Edge Function (free Gemini first).
+// No key in the browser, no setup, no payment.
+import { SUPABASE_URL, SUPABASE_KEY, getFile } from "./supabase";
 
-const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+const ENDPOINT = `${SUPABASE_URL}/functions/v1/momchim-ai`;
+const INLINE_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/gif", "image/webp"];
 
-export class MissingApiKeyError extends Error {
-  constructor() {
-    super("חסר מפתח Claude API. יש להגדיר אותו במסך ההגדרות.");
-  }
-}
-
-function client() {
-  const { anthropicKey } = getSettings();
-  if (!anthropicKey) throw new MissingApiKeyError();
-  return new Anthropic({ apiKey: anthropicKey, dangerouslyAllowBrowser: true });
+async function call(body) {
+  const res = await fetch(ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: SUPABASE_KEY },
+    body: JSON.stringify(body),
+  });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok || out.error) throw new Error(out.error || `שגיאה ${res.status}`);
+  return out;
 }
 
 function isTextLike(name = "", type = "") {
@@ -31,50 +29,39 @@ async function docxToText(blob) {
   return value;
 }
 
-/** Turns an uploaded file into a Claude content block, or null if it can't be sent. */
-async function fileToBlock(url) {
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+/** Turns an uploaded file into what the function accepts, or null if it can't be sent. */
+async function fileToPart(url) {
   const { blob, name, type } = await getFile(url);
-  if (IMAGE_TYPES.includes(type)) {
-    return { type: "image", source: { type: "base64", media_type: type, data: await blobToBase64(blob) } };
-  }
-  if (type === "application/pdf" || /\.pdf$/i.test(name || "")) {
-    return {
-      type: "document",
-      title: name,
-      source: { type: "base64", media_type: "application/pdf", data: await blobToBase64(blob) },
-    };
-  }
+  const kind = /\.pdf$/i.test(name || "") ? "application/pdf" : type;
+  if (INLINE_TYPES.includes(kind)) return { name, type: kind, data: await blobToBase64(blob) };
   if (isTextLike(name, type) || isDocx(name, type)) {
-    const text = isDocx(name, type) ? await docxToText(blob) : await blob.text();
-    return { type: "document", title: name, source: { type: "text", media_type: "text/plain", data: text } };
+    return { name, text: isDocx(name, type) ? await docxToText(blob) : await blob.text() };
   }
   return null;
 }
 
-/** Same shape as Base44's InvokeLLM: returns the answer as a string. */
+/** Returns the expert's answer as a string. */
 export async function invokeLLM({ prompt, file_urls = [] }) {
-  const anthropic = client();
-  const blocks = (await Promise.all(file_urls.map(fileToBlock))).filter(Boolean);
-
-  const response = await anthropic.beta.messages.create({
-    model: getSettings().model || "claude-opus-5",
-    max_tokens: 16000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-    messages: [{ role: "user", content: [...blocks, { type: "text", text: prompt }] }],
-  });
-
-  if (response.stop_reason === "refusal") {
-    return "_המודל סירב לענות על הבקשה הזו._";
-  }
-  return response.content
-    .filter((b) => b.type === "text")
-    .map((b) => b.text)
-    .join("\n")
-    .trim();
+  const files = (await Promise.all(file_urls.map(fileToPart))).filter(Boolean);
+  const { text } = await call({ mode: "chat", prompt, files });
+  return text;
 }
 
-/** Same shape as Base44's ExtractDataFromUploadedFile, for text / docx / csv files. */
+/** Builds one of the four outputs from a conversation. Every fact points at a message. */
+export function composeOutput({ kind, persona, messages }) {
+  return call({ mode: "output", kind, persona, messages });
+}
+
+/** Text of an uploaded text / docx / csv file. */
 export async function extractText({ file_url }) {
   try {
     const { blob, name, type } = await getFile(file_url);
@@ -87,9 +74,4 @@ export async function extractText({ file_url }) {
   } catch (e) {
     return { status: "error", details: e.message };
   }
-}
-
-export async function testApiKey() {
-  const anthropic = client();
-  await anthropic.models.retrieve(getSettings().model || "claude-opus-5");
 }

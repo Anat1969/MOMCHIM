@@ -1,8 +1,9 @@
-// Single entry point the pages talk to, mirroring the old Base44 client shape.
-import { entities, uploadFile } from "./backend";
-import { invokeLLM, extractText } from "./llm";
+// Single entry point the pages talk to.
+import { entities, uploadFile } from "./supabase";
+import { invokeLLM, extractText, composeOutput } from "./llm";
 
-export { entities, getFile, isStoredFileUrl, getCounts, isCloud } from "./backend";
+export { entities, getFile, isStoredFileUrl, onSaveState } from "./supabase";
+export { composeOutput } from "./llm";
 
 export const api = {
   entities,
@@ -11,6 +12,7 @@ export const api = {
       InvokeLLM: invokeLLM,
       UploadFile: ({ file }) => uploadFile(file),
       ExtractDataFromUploadedFile: extractText,
+      ComposeOutput: composeOutput,
     },
   },
 };

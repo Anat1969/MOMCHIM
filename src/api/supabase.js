@@ -1,7 +1,11 @@
-// Supabase-backed store. Exposes the same shape the pages already use, so
-// switching backends does not touch any screen.
+// The cloud store. No login, ever: reads are open, and every write goes through a
+// checked database function (momchim_save / momchim_remove). Deleting is soft.
+// The key below is the project's publishable key; it is safe in the browser because
+// the tables refuse direct writes.
 import { createClient } from "@supabase/supabase-js";
-import { getSettings } from "./settings";
+
+export const SUPABASE_URL = "https://ktqmwpbzcnzkhjskqisy.supabase.co";
+export const SUPABASE_KEY = "sb_publishable_IkreG7naPa1h-d4kGp1gpA_sLU4tg5q";
 
 const BUCKET = "momchim-files";
 const FILE_PREFIX = "stored-file:";
@@ -11,34 +15,43 @@ const TABLES = {
   ChatSession: "momchim_chat_sessions",
   Message: "momchim_messages",
   UploadedDocument: "momchim_uploaded_documents",
+  Output: "momchim_outputs",
 };
 
 export const ENTITY_NAMES = Object.keys(TABLES);
 
-export function isSupabaseConfigured() {
-  const { supabaseUrl, supabaseKey } = getSettings();
-  return !!(supabaseUrl && supabaseKey);
-}
-
-let client;
-let clientFor = "";
-
-function db() {
-  const { supabaseUrl, supabaseKey } = getSettings();
-  if (!supabaseUrl || !supabaseKey) throw new Error("החיבור למאגר לא הוגדר.");
-  const signature = supabaseUrl + supabaseKey;
-  if (!client || clientFor !== signature) {
-    client = createClient(supabaseUrl, supabaseKey, { auth: { persistSession: false } });
-    clientFor = signature;
-  }
-  return client;
-}
+const db = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false } });
 
 const newId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
 
 function fail(error, what) {
   throw new Error(`${what} נכשל: ${error.message}`);
+}
+
+// ─── "נשמר": every write reports its state, so the bar can show it ─────────────
+const saveListeners = new Set();
+let pending = 0;
+function report(state) {
+  saveListeners.forEach((fn) => fn(state));
+}
+export function onSaveState(fn) {
+  saveListeners.add(fn);
+  return () => saveListeners.delete(fn);
+}
+async function tracked(run) {
+  pending += 1;
+  report("saving");
+  try {
+    const out = await run();
+    pending -= 1;
+    if (!pending) report("saved");
+    return out;
+  } catch (e) {
+    pending -= 1;
+    report("error");
+    throw e;
+  }
 }
 
 /** "-updated_date" means newest first; "created_date" means oldest first. */
@@ -48,40 +61,46 @@ function applySort(query, sort) {
   return query.order(desc ? sort.slice(1) : sort, { ascending: !desc });
 }
 
+const live = (table) => db.from(table).select("*").is("deleted_at", null);
+
 function makeEntity(name) {
   const table = TABLES[name];
+  const save = (id, values) =>
+    tracked(async () => {
+      const { data, error } = await db.rpc("momchim_save", { p_entity: name, p_id: id, p_data: values });
+      if (error) fail(error, "השמירה");
+      return data;
+    });
   return {
     async list(sort) {
-      const { data, error } = await applySort(db().from(table).select("*"), sort);
-      if (error) fail(error, `טעינת ${name}`);
+      const { data, error } = await applySort(live(table), sort);
+      if (error) fail(error, "הטעינה");
       return data ?? [];
     },
     async filter(query = {}, sort) {
-      let q = db().from(table).select("*");
+      let q = live(table);
       for (const [k, v] of Object.entries(query)) q = q.eq(k, v);
       const { data, error } = await applySort(q, sort);
-      if (error) fail(error, `טעינת ${name}`);
+      if (error) fail(error, "הטעינה");
       return data ?? [];
     },
     async get(id) {
-      const { data, error } = await db().from(table).select("*").eq("id", id).maybeSingle();
-      if (error) fail(error, `טעינת ${name}`);
+      const { data, error } = await live(table).eq("id", id).maybeSingle();
+      if (error) fail(error, "הטעינה");
       return data;
     },
-    async create(values) {
-      const row = { ...values, id: values.id || newId() };
-      const { data, error } = await db().from(table).insert(row).select().single();
-      if (error) fail(error, `שמירת ${name}`);
-      return data;
+    create(values) {
+      const { id, ...rest } = values;
+      return save(id || newId(), rest);
     },
-    async update(id, patch) {
-      const { data, error } = await db().from(table).update(patch).eq("id", id).select().single();
-      if (error) fail(error, `עדכון ${name}`);
-      return data;
+    update(id, patch) {
+      return save(id, patch);
     },
-    async delete(id) {
-      const { error } = await db().from(table).delete().eq("id", id);
-      if (error) fail(error, `מחיקת ${name}`);
+    delete(id) {
+      return tracked(async () => {
+        const { error } = await db.rpc("momchim_remove", { p_entity: name, p_id: id });
+        if (error) fail(error, "המחיקה");
+      });
     },
   };
 }
@@ -92,14 +111,16 @@ export const entities = Object.fromEntries(ENTITY_NAMES.map((n) => [n, makeEntit
 
 export const isStoredFileUrl = (url) => typeof url === "string" && url.startsWith(FILE_PREFIX);
 
-export async function uploadFile(file) {
-  const id = newId();
-  const { error } = await db().storage.from(BUCKET).upload(id, file, {
-    contentType: file.type || "application/octet-stream",
-    upsert: true,
+export function uploadFile(file) {
+  return tracked(async () => {
+    const id = newId();
+    const { error } = await db.storage.from(BUCKET).upload(id, file, {
+      contentType: file.type || "application/octet-stream",
+      upsert: true,
+    });
+    if (error) fail(error, "העלאת הקובץ");
+    return { file_url: FILE_PREFIX + id };
   });
-  if (error) fail(error, "העלאת הקובץ");
-  return { file_url: FILE_PREFIX + id };
 }
 
 /** Returns { blob, name, type } for a stored file or any plain http(s) URL. */
@@ -111,23 +132,7 @@ export async function getFile(url) {
     return { blob, name: url.split("/").pop(), type: blob.type };
   }
   const id = url.slice(FILE_PREFIX.length);
-  const { data, error } = await db().storage.from(BUCKET).download(id);
+  const { data, error } = await db.storage.from(BUCKET).download(id);
   if (error) fail(error, "טעינת הקובץ");
   return { blob: data, name: id, type: data.type };
-}
-
-export async function getCounts() {
-  const out = [];
-  for (const name of ENTITY_NAMES) {
-    const { count, error } = await db().from(TABLES[name]).select("*", { count: "exact", head: true });
-    if (error) fail(error, "ספירת רשומות");
-    out.push([name, count ?? 0]);
-  }
-  return out;
-}
-
-/** Confirms the URL and key actually reach the tables. */
-export async function testConnection() {
-  const { error } = await db().from(TABLES.Persona).select("id", { count: "exact", head: true });
-  if (error) throw error;
 }

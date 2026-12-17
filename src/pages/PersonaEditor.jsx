@@ -117,7 +117,7 @@ export default function PersonaEditor() {
     <div>
       <Breadcrumbs
         items={[
-          { label: "דשבורד", href: "/" },
+          { label: "מומחים", href: "/experts" },
           { label: isEdit ? (form.name || "עריכת מומחה") : "מומחה חדש" },
         ]}
       />
@@ -125,7 +125,7 @@ export default function PersonaEditor() {
       <div className="flex flex-col lg:flex-row gap-8">
         <div className="flex-1">
           <div className="flex items-center justify-between mb-6">
-            <h2 className="text-3xl font-black font-frank text-foreground">
+            <h2 className="text-3xl font-light font-frank text-foreground">
               {isEdit ? "ערוך מומחה" : "בנה מומחה"}
             </h2>
             <SaveIndicator show={showSaved} />
@@ -178,6 +178,18 @@ export default function PersonaEditor() {
                 >
                   התחל שיחה עם {form.name || "המומחה"}
                 </Button>
+                <button
+                  type="button"
+                  className="text-sm text-destructive mt-4 underline-offset-4 hover:underline"
+                  onClick={async () => {
+                    if (!window.confirm(`להסיר את ${form.name} מהחדר? השיחות נשמרות, ואפשר לשחזר.`)) return;
+                    await api.entities.Persona.delete(form.id);
+                    queryClient.invalidateQueries({ queryKey: ["personas"] });
+                    navigate("/experts");
+                  }}
+                >
+                  הסרת המומחה מהחדר
+                </button>
               </>
             )}
           </div>

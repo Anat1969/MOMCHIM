@@ -1,106 +1,51 @@
-import { useQuery } from "@tanstack/react-query";
-import { api } from "@/api/client";
+// מומחים: כלי. מי בחדר, כמה נשאל כל אחד, ומי עוד שותק.
 import { Link } from "react-router-dom";
-import { motion } from "framer-motion";
-import Breadcrumbs from "../components/Breadcrumbs";
 import PersonaCard from "../components/PersonaCard";
-import EmptyState from "../components/EmptyState";
-import RestoreBackup from "../components/RestoreBackup";
-
-function QuickAction({ to, title, description }) {
-  return (
-    <Link to={to}>
-      <motion.div
-        whileHover={{ scale: 1.02 }}
-        whileTap={{ scale: 0.98 }}
-        className="p-5 rounded-xl border border-border/50 bg-card hover:border-accent/50 
-                   hover:shadow-md transition-all duration-200 cursor-pointer"
-      >
-        <h3 className="text-lg font-bold font-frank text-foreground">{title}</h3>
-        <p className="text-sm text-muted-foreground mt-1">{description}</p>
-      </motion.div>
-    </Link>
-  );
-}
+import { useRoom, roomStats } from "@/lib/room";
+import { IconPlus, IconDebate } from "@/components/icons";
 
 export default function Dashboard() {
-  const { data: personas = [], isLoading } = useQuery({
-    queryKey: ["personas"],
-    queryFn: () => api.entities.Persona.list("-updated_date"),
-  });
+  const room = useRoom();
+  const stats = roomStats(room);
+  const total = Math.max(1, [...stats.byPersona.values()].reduce((a, b) => a + b, 0));
+  const { personas } = room;
 
   return (
     <div>
-      <Breadcrumbs items={[{ label: "דשבורד" }]} />
-
-      <div className="flex flex-col lg:flex-row gap-8">
-        {/* Persona Grid - Left 60% */}
-        <div className="flex-1 lg:w-[60%]">
-          <h2 className="text-3xl font-black font-frank text-foreground mb-6">
-            כל המומחים שלי
-          </h2>
-
-          {isLoading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="h-44 rounded-xl bg-secondary animate-pulse" />
-              ))}
-            </div>
-          ) : personas.length === 0 ? (
-            <EmptyState
-              title="עדיין אין מומחים"
-              description="אם כבר יש לך מומחים מקובץ גיבוי, אפשר לטעון אותם כאן. אחרת אפשר ליצור מומחה חדש — שם, תחום וטון דיבור, והוא מוכן לשיחה."
-            >
-              <RestoreBackup />
-            </EmptyState>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {personas.map((persona, i) => (
-                <PersonaCard key={persona.id} persona={persona} index={i} />
-              ))}
-            </div>
-          )}
+      <div style={{ display: "flex", alignItems: "end", justifyContent: "space-between", gap: 16, flexWrap: "wrap", marginBottom: 18 }}>
+        <div>
+          <h1 className="page-title">
+            {personas.length ? <><span className="num">{personas.length}</span> מומחים בחדר</> : "החדר עוד ריק"}
+          </h1>
+          <p className="page-aim">
+            {personas.length
+              ? stats.silent.length
+                ? <>בוחרים מומחה ושואלים. <strong>{stats.silent.length}</strong> מהם עוד לא נשאלו.</>
+                : "בוחרים מומחה ושואלים. כולם כבר נשאלו לפחות פעם אחת."
+              : "בונים מומחה ראשון: שם, תחום וטון, והוא מוכן לשיחה."}
+          </p>
         </div>
-
-        {/* Quick Actions - Right 40% */}
-        <div className="lg:w-[40%]">
-          <h2 className="text-xl font-bold font-frank text-foreground mb-4">
-            פעולות מהירות
-          </h2>
-          <div className="space-y-3">
-            <QuickAction
-              to={personas.length > 0 ? `/chat/${personas[0].id}` : "/persona/new"}
-              title="שיחה חדשה"
-              description={
-                personas.length > 0
-                  ? "פתח שיחה עם אחד מהמומחים שיצרת"
-                  : "צור מומחה כדי להתחיל שיחה"
-              }
-            />
-            <QuickAction
-              to="/persona/new"
-              title="מומחה חדש"
-              description="בנה מומחה חדש עם אישיות ייחודית, תחום מומחיות וטון דיבור"
-            />
-            <QuickAction
-              to="/confrontation"
-              title="עימות מומחים"
-              description="בחר מספר מומחים, שאל שאלה אחת וצפה בתשובות שונות זו לצד זו"
-            />
-          </div>
-
-          {personas.length > 0 && (
-            <div className="mt-8 p-5 rounded-xl bg-secondary/50 border border-border/30">
-              <p className="text-sm text-muted-foreground">
-                <span className="font-bold text-foreground text-2xl font-frank block mb-1">
-                  {personas.length}
-                </span>
-                מומחים נוצרו עד כה
-              </p>
-            </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          {personas.length > 1 && (
+            <Link to="/confrontation" className="press btn"><IconDebate style={{ width: 18 }} />עימות</Link>
           )}
+          <Link to="/persona/new" className="press press-main btn"><IconPlus style={{ width: 18 }} />מומחה חדש</Link>
         </div>
       </div>
+
+      {room.error && <p style={{ color: "#A32D2D" }}>הטעינה מהענן נכשלה: {room.error.message}</p>}
+
+      {room.isLoading ? (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))", gap: 14 }}>
+          {[1, 2, 3, 4, 5, 6].map((i) => <div key={i} className="animate-pulse" style={{ height: 150, background: "var(--rule-soft)" }} />)}
+        </div>
+      ) : (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))", gap: 14 }}>
+          {personas.map((p, i) => (
+            <PersonaCard key={p.id} persona={p} index={i} count={stats.byPersona.get(p.id) || 0} share={(stats.byPersona.get(p.id) || 0) / total} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

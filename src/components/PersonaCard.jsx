@@ -1,58 +1,41 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
-import moment from "moment";
+import { Link } from "react-router-dom";
+import { IconChat, IconEdit } from "./icons";
 
-moment.locale("he");
+const rtf = new Intl.RelativeTimeFormat("he", { numeric: "auto" });
+function ago(iso) {
+  const days = Math.round((new Date(iso) - Date.now()) / 86400000);
+  if (Math.abs(days) < 1) return "היום";
+  if (Math.abs(days) < 30) return rtf.format(days, "day");
+  return rtf.format(Math.round(days / 30), "month");
+}
 
-export default function PersonaCard({ persona, index }) {
-  const navigate = useNavigate();
-  const [hovered, setHovered] = useState(false);
-
-  const lastActive = persona.last_active
-    ? moment(persona.last_active).fromNow()
-    : null;
-
+/** One expert: who, what for, and how much has been asked. The bar is the share of the room's talk. */
+export default function PersonaCard({ persona, count = 0, share = 0, index = 0 }) {
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: index * 0.05, duration: 0.3 }}
-      onClick={() => navigate(`/chat/${persona.id}`)}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      style={{
-        backgroundColor: hovered ? "#E4E4E4" : "#F0F0F0",
-        border: `1px solid ${hovered ? "#999999" : "#CCCCCC"}`,
-        borderRadius: "4px",
-        padding: "24px",
-        cursor: "pointer",
-        transition: "background-color 0.15s, border-color 0.15s",
-        position: "relative",
-        minHeight: "140px",
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "space-between",
-        fontFamily: "inherit",
-      }}
-    >
-      <div>
-        <div style={{ color: "#000000", fontWeight: "700", fontSize: "20px", lineHeight: 1.3 }}>
-          {persona.name}
+    <article className="press rise" style={{ animationDelay: `${index * 40}ms`, display: "grid", gridTemplateRows: "auto 1fr auto", gap: 8, padding: 16, cursor: "default", color: "var(--ink)" }}>
+      <header>
+        <h3 style={{ margin: 0, fontSize: "var(--fs-h3)", fontWeight: 500, lineHeight: 1.2 }}>{persona.name}</h3>
+        <p style={{ margin: "2px 0 0", fontSize: 14 }}>{persona.domain}</p>
+      </header>
+      <p style={{ margin: 0, fontSize: 13, color: "var(--ink-soft)" }}>{persona.tone}</p>
+      <footer style={{ display: "grid", gap: 8 }}>
+        <div title={`${count} הודעות`} style={{ height: 3, background: "var(--rule-soft)" }}>
+          <div style={{ height: "100%", width: `${Math.max(share * 100, count ? 4 : 0)}%`, background: "#7a1f2b" }} />
         </div>
-        <div style={{ color: "#000000", fontWeight: "400", fontSize: "14px", marginTop: "6px" }}>
-          {persona.domain}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <span className="label">
+            {count ? <><span className="num">{count}</span> הודעות{persona.last_active ? ` · ${ago(persona.last_active)}` : ""}</> : "עוד לא נשאל"}
+          </span>
+          <span style={{ display: "flex", gap: 6 }}>
+            <Link to={`/persona/${persona.id}`} className="press btn" style={{ padding: "6px 10px" }} title="עריכת המומחה" aria-label={`עריכת ${persona.name}`}>
+              <IconEdit style={{ width: 18 }} />
+            </Link>
+            <Link to={`/chat/${persona.id}`} className="press press-main btn" style={{ padding: "6px 14px" }}>
+              <IconChat style={{ width: 18 }} />שיחה
+            </Link>
+          </span>
         </div>
-        <div style={{ color: "#666666", fontWeight: "300", fontSize: "12px", marginTop: "8px" }}>
-          {persona.tone}
-        </div>
-      </div>
-
-      {lastActive && (
-        <div style={{ color: "#999999", fontSize: "11px", textAlign: "left", marginTop: "16px" }}>
-          {lastActive}
-        </div>
-      )}
-    </motion.div>
+      </footer>
+    </article>
   );
 }

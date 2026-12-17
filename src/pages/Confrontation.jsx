@@ -1,12 +1,12 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { motion } from "framer-motion";
 import ReactMarkdown from "react-markdown";
-import Breadcrumbs from "../components/Breadcrumbs";
 import EmptyState from "../components/EmptyState";
 import FileUploadZone from "../components/FileUploadZone";
 
@@ -63,8 +63,12 @@ export default function Confrontation() {
   const [allResponses, setAllResponses] = useState([]);
   const [questionsAsked, setQuestionsAsked] = useState([]);
   const [isAsking, setIsAsking] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [attachedDoc, setAttachedDoc] = useState(null); // { file, url } or null
   const [isUploadingDoc, setIsUploadingDoc] = useState(false);
+  // The debate is kept in the cloud as it happens, so it can become an output later.
+  const debateSession = useRef(null);
+  const queryClient = useQueryClient();
 
   const { data: personas = [] } = useQuery({
     queryKey: ["personas"],
@@ -133,6 +137,27 @@ export default function Confrontation() {
     const results = await Promise.all(promises);
     setAllResponses((prev) => [...prev, ...results]);
     setIsAsking(false);
+
+    try {
+      if (!debateSession.current) {
+        const created = await api.entities.ChatSession.create({
+          persona_id: `debate:${selectedIds.join(",")}`,
+          title: `עימות: ${currentQuestion}`.slice(0, 160),
+          is_active: false,
+        });
+        debateSession.current = created.id;
+      }
+      const sid = debateSession.current;
+      await api.entities.Message.create({ session_id: sid, role: "user", content: currentQuestion });
+      for (const r of results) {
+        const p = personas.find((x) => x.id === r.persona_id);
+        await api.entities.Message.create({ session_id: sid, role: "assistant", content: `**${p?.name || "מומחה"}:** ${r.response}` });
+      }
+      queryClient.invalidateQueries({ queryKey: ["all-sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["all-messages"] });
+    } catch (e) {
+      setSaveError(e.message);
+    }
   };
 
   const exportText = () => {
@@ -162,8 +187,10 @@ export default function Confrontation() {
 
   return (
     <div>
-      <Breadcrumbs items={[{ label: "דשבורד", href: "/" }, { label: "עימות מומחים" }]} />
-      <h2 className="text-3xl font-black font-frank text-foreground mb-6">עימות מומחים</h2>
+      <div style={{ marginBottom: 18 }}>
+        <h1 className="page-title">שאלה אחת, כמה תשובות</h1>
+        <p className="page-aim">בוחרים 2 עד 4 מומחים ושואלים פעם אחת. התובנה נמצאת בפער שבין התשובות.</p>
+      </div>
 
       {personas.length < 2 ? (
         <EmptyState
@@ -175,26 +202,21 @@ export default function Confrontation() {
           {/* Persona Selection */}
           {selectedIds.length < 2 && (
             <div className="mb-8">
-              <p className="text-lg font-semibold text-foreground mb-3">בחר 2–4 מומחים לעימות</p>
-              <p className="text-sm text-muted-foreground mb-4">
-                סמן את המומחים שישתתפו. כל אחד יענה מנקודת המבט הייחודית שלו.
-              </p>
+              <p className="label mb-3">מי משתתף · נבחרו {selectedIds.length} מתוך 2 לפחות</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {personas.map((p) => (
                   <button
                     key={p.id}
                     onClick={() => togglePersona(p.id)}
-                    className={`p-4 rounded-xl border text-right transition-all ${
-                      selectedIds.includes(p.id)
-                        ? "border-accent bg-accent/10"
-                        : "border-border/50 bg-card hover:border-accent/30"
-                    }`}
+                    type="button"
+                    aria-pressed={selectedIds.includes(p.id)}
+                    className="press p-4 text-right"
                   >
                     <div className="flex items-center gap-3">
                       <Checkbox checked={selectedIds.includes(p.id)} />
                       <div>
                         <p className="font-bold font-frank">{p.name}</p>
-                        <p className="text-xs text-muted-foreground">{p.domain}</p>
+                        <p className="text-xs opacity-70">{p.domain}</p>
                       </div>
                     </div>
                   </button>
@@ -229,9 +251,15 @@ export default function Confrontation() {
                     onClick={exportText}
                     className="px-3 py-1.5 text-xs rounded-lg border border-accent/50 text-accent hover:bg-accent/10 transition-colors"
                   >
-                    ייצא כטקסט — שומר את כל השאלות והתשובות לקובץ
+                    ייצוא כטקסט
                   </button>
                 )}
+                {questionsAsked.length > 0 && !isAsking && (
+                  <Link to="/works" className="px-3 py-1.5 text-xs bg-primary text-primary-foreground shadow-sm">
+                    להפוך את העימות לתוצר
+                  </Link>
+                )}
+                {saveError && <span className="text-xs text-destructive">העימות לא נשמר בענן: {saveError}</span>}
               </div>
 
               {/* Document attachment for confrontation */}
@@ -286,7 +314,7 @@ export default function Confrontation() {
               </div>
 
               {/* Question Input */}
-              <div className="flex gap-3">
+              <div className="flex gap-3" data-voice-row>
                 <Input
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
