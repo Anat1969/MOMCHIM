@@ -1,7 +1,7 @@
 // momchim-ai: the voice of the experts in "חדר המומחים", and the engine of its four outputs.
 // Free Gemini first (GEMINI_API_KEY), Claude only as a fallback. The key never reaches the browser.
 // mode "chat": { prompt, files? } -> { text, by }
-// mode "output": { kind, persona, messages:[{id, role, content}] } -> { title, insight, blocks, question, by }
+// mode "output": { kind, persona, messages:[{id, role, content}] } -> { title, insight, blocks, question, by }; a draft that fails review() gets one more round
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -20,7 +20,7 @@ const KINDS: Record<string, string> = {
   report: 'כתבה: תחקיר שמספר סיפור. פתיחה בסצנה, השאלה שהשיחה מעוררת, שלושה עד חמישה פרקים לפי סדר השיחה, תובנה, ושאלה פתוחה. רמת הידע העיקרית: עובדה.',
   article: 'מאמר: ניתוח שמכריע. שאלת מחקר, הטענות שעלו בשיחה, השוואה וביקורת שלהן, הכרעה, גבולות ההכרעה ומה עוד לא ידוע. רמות הידע: עובדה ופרשנות.',
   essay: 'מסה: חקירה רעיונית. הנחת יסוד שהשיחה נשענת עליה, ערעור שלה, חיבור לתחום רחוק, ושאלה טובה יותר מזו שהתחילה. רמות הידע: פרשנות והשערה.',
-  creation: 'יצירה: דמיון מבוסס. השיחה היא חומר גלם לניסוי מחשבתי קצר או לעולם אפשרי. כל מה שהומצא מסומן כדמיון. רמת הידע העיקרית: דמיון.',
+  creation: 'יצירה: דמיון מבוסס. לא מסכמים את השיחה: ממציאים ממנה סצנה, דמות או עולם אפשרי, בלשון הווה ובפרטים מוחשיים. עובדה אחת או שתיים מהשיחה משמשות עוגן. לפחות שלושה מכל חמישה בלוקים מסומנים imagination.',
 }
 
 const OUTPUT_STYLE = `אתה עורך של מגזין ידע. מקבלים שיחה בין ענת לבין מומחה מדומה, ובונים ממנה תוצר אחד.
@@ -100,6 +100,42 @@ const hits: number[] = [] // up to 30 requests a minute per instance
 const FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/gif', 'image/webp']
 const LEVELS = ['fact', 'interpretation', 'hypothesis', 'imagination']
 
+type Block = { level: string; heading: string; text: string; source: string }
+type Out = { title: string; insight: string; question: string; blocks: Block[] }
+const words = (t: string) => t.trim().split(/\s+/).filter(Boolean)
+const plain = (t: string) => t.replace(/\*\*/g, '')
+
+function shape(text: string, ids: string[]): Out {
+  const out = JSON.parse(text)
+  const blocks = (Array.isArray(out.blocks) ? out.blocks : []).slice(0, 10).map((x: Record<string, unknown>) => {
+    const source = ids.includes(String(x.source)) ? String(x.source) : ''
+    let level = LEVELS.includes(String(x.level)) ? String(x.level) : 'interpretation'
+    if (level === 'fact' && !source) level = 'interpretation' // a fact without a source is not a fact
+    return { level, heading: plain(s(x.heading, 60)), text: s(x.text, 700), source }
+  }).filter((x: Block) => x.text)
+  return { title: plain(s(out.title, 120)), insight: plain(s(out.insight, 120)).replace(/[.]$/, ''), question: s(out.question, 300), blocks }
+}
+
+// what a draft must hold before it is shown; each flaw is a line the model gets back
+function review(kind: string, o: Out): string[] {
+  const flaws: string[] = []
+  const share = (l: string) => o.blocks.filter((x) => x.level === l).length / Math.max(1, o.blocks.length)
+  if (words(o.insight).length > 8) flaws.push('insight ארוך מדי: עד 8 מילים, משפט אחד חד.')
+  if (words(o.title).length > 9) flaws.push('title ארוך מדי: עד 9 מילים.')
+  if (o.blocks.length < 5) flaws.push('צריך לפחות 5 בלוקים.')
+  if (kind === 'creation' && share('imagination') < 0.6) flaws.push('ביצירה לפחות שלושה מכל חמישה בלוקים הם imagination: סצנה, דמות או עולם שהומצאו מתוך השיחה, לא סיכום שלה. עובדה אחת או שתיים מהשיחה משמשות עוגן בלבד.')
+  if (kind === 'essay' && share('fact') > 0.4) flaws.push('במסה רוב הבלוקים הם interpretation ו-hypothesis, ולפחות אחד hypothesis שכתוב בו איך בודקים.')
+  if (kind === 'article' && !o.blocks.some((x) => x.level === 'interpretation')) flaws.push('במאמר חייבת להיות הכרעה: לפחות שני בלוקים של interpretation.')
+  return flaws
+}
+
+// last resort for an insight that stayed long: keep the first clause, or the first 8 words
+function tight(t: string) {
+  if (words(t).length <= 8) return t
+  const clause = t.split(/[,:;\u2013\u2014]/)[0].trim()
+  return words(clause).length >= 3 && words(clause).length <= 8 ? clause : words(t).slice(0, 8).join(' ')
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   if (req.method !== 'POST') return json({ error: 'POST בלבד' }, 405)
@@ -144,15 +180,17 @@ Deno.serve(async (req) => {
       const { text, model, tried } = await run(key, system, parts, schema)
       const meta = { by: name, model, ms: Date.now() - now, tried }
       if (b.mode !== 'output') return json({ text: text.trim(), ...meta })
-      const out = JSON.parse(text)
-      const blocks = (Array.isArray(out.blocks) ? out.blocks : []).slice(0, 10).map((x: Record<string, unknown>) => {
-        const source = ids.includes(String(x.source)) ? String(x.source) : ''
-        let level = LEVELS.includes(String(x.level)) ? String(x.level) : 'interpretation'
-        if (level === 'fact' && !source) level = 'interpretation' // a fact without a source is not a fact
-        return { level, heading: s(x.heading, 60), text: s(x.text, 700), source }
-      }).filter((x: { text: string }) => x.text)
-      if (!out.title || blocks.length < 3) throw new Error('תוצר חסר')
-      return json({ title: s(out.title, 120), insight: s(out.insight, 120), question: s(out.question, 300), blocks, ...meta })
+      let out = shape(text, ids)
+      const flaws = review(String(b.kind), out)
+      if (flaws.length) { // one more round, with the flaws spelled out
+        try {
+          const again = await run(key, system, [...parts, { text: `הטיוטה הקודמת נפסלה. לתקן: ${flaws.join(' ')}` }], schema)
+          const next = shape(again.text, ids)
+          if (review(String(b.kind), next).length < flaws.length) out = next
+        } catch { /* the first draft stands */ }
+      }
+      if (!out.title || out.blocks.length < 3) throw new Error('תוצר חסר')
+      return json({ ...out, insight: tight(out.insight), by: name, model, ms: Date.now() - now, tried })
     } catch (err) {
       const status = (err as { status?: number }).status
       errors.push(status ? `${name} ${status}` : `${name}: ${String((err as Error).message ?? err)}`)
