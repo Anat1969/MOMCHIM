@@ -55,7 +55,7 @@ function Ruling({ block, onSave }) {
   );
 }
 
-// The image prompt sits in a button: a click copies it. The sentence reads the insight for the reader.
+// The image prompt is English and sits in a button: a click copies it. The Hebrew sentence reads the insight for the reader.
 function Illustration({ work, onMake }) {
   const [copied, setCopied] = useState(false);
   const [making, setMaking] = useState(false);
@@ -69,30 +69,32 @@ function Illustration({ work, onMake }) {
     setMaking(true);
     try { await onMake(); } finally { setMaking(false); }
   }
-  if (!ill && !onMake) return null;
   return (
-    <section data-illustration style={{ marginTop: 18, paddingTop: 12, borderTop: "1px solid var(--rule)" }}>
+    <div className="illus-text">
       <p className="label">המחשת התובנה</p>
       {ill ? (
         <>
           <p data-illus-sentence style={{ fontFamily: "var(--font-frank)", fontWeight: 300, fontSize: "var(--fs-h3)", margin: "4px 0 8px" }}>{ill.sentence}</p>
-          <button type="button" data-illus-copy dir="auto" onClick={copy} title="העתקת הפרומפט"
-            style={{ display: "block", width: "100%", textAlign: "start", padding: "10px 12px", background: "var(--rule-soft)", border: 0, cursor: "pointer", font: "inherit", fontSize: 14, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
+          <button type="button" data-illus-copy dir="ltr" lang="en" onClick={copy} title="Copy the image prompt"
+            style={{ display: "block", width: "100%", textAlign: "left", padding: "10px 12px", background: "var(--rule-soft)", border: 0, cursor: "pointer", font: "inherit", fontSize: 14, lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
             {ill.prompt}
           </button>
-          <span className="label no-print">{copied ? "הועתק" : "לחיצה על הפרומפט מעתיקה אותו"}</span>
+          <span className="label no-print">{copied ? "Copied" : "לחיצה על הפרומפט באנגלית מעתיקה אותו"}</span>
         </>
-      ) : (
+      ) : onMake ? (
         <button type="button" className="press btn no-print" disabled={making} onClick={make}>{making ? "בונה..." : "בניית פרומפט המחשה"}</button>
+      ) : (
+        <p className="label">עוד אין פרומפט להמחשה</p>
       )}
-    </section>
+    </div>
   );
 }
 
-// A square frame for the picture that is made from the prompt. It prints with the download.
-// The picture comes by paste (Ctrl+V on the frame) or by a file choice; the buttons do not print.
+// A square frame for the picture made from the prompt. A picture comes by drag, by paste (Ctrl+V) or by a file choice,
+// always into this frame. It prints with the download; the buttons do not print.
 function ImageFrame({ image, onAttach }) {
   const [src, setSrc] = useState(null);
+  const [over, setOver] = useState(false);
   useEffect(() => {
     if (!image) { setSrc(null); return undefined; }
     let url = null;
@@ -100,15 +102,19 @@ function ImageFrame({ image, onAttach }) {
     getFile(image).then(({ blob }) => { if (alive) { url = URL.createObjectURL(blob); setSrc(url); } }).catch(() => setSrc(null));
     return () => { alive = false; if (url) URL.revokeObjectURL(url); };
   }, [image]);
-  const pick = (file) => { if (file && onAttach) onAttach(file); };
+  const pick = (file) => { if (file?.type?.startsWith("image/") && onAttach) onAttach(file); };
   return (
-    <div className="image-frame" data-image-frame tabIndex={0} aria-label="מקום לתמונה, יחס 1:1"
+    <div className="image-frame" data-image-frame tabIndex={0} aria-label="מסגרת לתמונה, יחס 1:1: גרירה, הדבקה או בחירת קובץ"
+      style={over ? { background: "var(--rule-soft)" } : undefined}
+      onDragOver={(e) => { if (!onAttach) return; e.preventDefault(); setOver(true); }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); setOver(false); pick(e.dataTransfer?.files?.[0]); }}
       onPaste={(e) => { const f = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"))?.getAsFile(); if (f) { e.preventDefault(); pick(f); } }}>
       {src ? <img src={src} alt="התמונה שנוצרה מהפרומפט" data-image-picture style={{ width: "100%", height: "100%", objectFit: "cover" }} />
         : <span className="label">מקום לתמונה · 1:1</span>}
       {onAttach && (
-        <label className="label no-print" style={{ position: "absolute", bottom: 6, insetInlineStart: 6, background: "#fff", padding: "2px 6px", cursor: "pointer", textDecoration: "underline" }}>
-          {src ? "החלפת התמונה" : "הדבקה (Ctrl+V) או בחירת קובץ"}
+        <label className="label no-print" style={{ position: "absolute", bottom: 6, insetInlineStart: 6, insetInlineEnd: 6, background: "#fff", padding: "2px 6px", cursor: "pointer", textDecoration: "underline" }}>
+          {src ? "החלפה: גרירה, הדבקה או בחירה" : "גרירה, הדבקה (Ctrl+V) או בחירת קובץ"}
           <input type="file" accept="image/*" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
         </label>
       )}
@@ -175,8 +181,10 @@ function Board({ work, personaName, personas = [], onRule, onMake = null, onAtta
           )
         )}
       </div>
-      <Illustration work={work} onMake={onMake} />
-      <ImageFrame image={work.illustration?.image} onAttach={onAttach} />
+      <section data-illustration className="illus-row">
+        <ImageFrame image={work.illustration?.image} onAttach={onAttach} />
+        <Illustration work={work} onMake={onMake} />
+      </section>
       <p className="label" style={{ marginTop: 24 }}>
         המקור היחיד של התוצר הוא השיחה. המומחה הוא דמות מדומה: "עובדה" כאן פירושה "כך נאמר בשיחה".
         {verdict && " הצעת ההכרעה נכתבה בידי מודל, והיא הופכת להכרעה רק אחרי אישור או עריכה."}

@@ -171,7 +171,8 @@
   /* the single sheet of the screen prints without the prompt; the download of all outputs carries it */
   .golden-rev .a4 [data-illustration] { display: none !important; }
   .golden-rev .a4 .image-frame { display: none !important; }
-  .print-all .image-frame { width: 26mm; margin: 4px 0 0; }
+  .print-all .image-frame { width: 26mm; margin: 0; }
+  .print-all .illus-row { grid-template-columns: 26mm minmax(0, 1fr) !important; gap: 10px !important; }
   .a4 mark, .a4 .lvl, .a4 .blk-ruling { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body { font-size: 10pt; }
 
@@ -189,7 +190,10 @@
   .print-all .a4 [data-illustration] { margin-top: 6px !important; padding-top: 6px !important; }
 }
 .print-all { display: none; }
-.image-frame { position: relative; overflow: hidden; width: min(100%, 220px); aspect-ratio: 1 / 1; margin: 12px 0 0; border: 1px dashed #7a1f2b; display: grid; place-items: center; }
+.image-frame { position: relative; overflow: hidden; width: min(100%, 220px); aspect-ratio: 1 / 1; margin: 0; border: 1px dashed #7a1f2b; display: grid; place-items: center; }
+.illus-row { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.illus-text { min-width: 0; }
+@media (max-width: 640px) { .illus-row { grid-template-columns: minmax(0, 1fr); } }
 
 
 @layer components {
